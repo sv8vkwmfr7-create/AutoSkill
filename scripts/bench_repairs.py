@@ -83,7 +83,7 @@ def run(config, case, *, preflight=False):
         for _ in range(2):
             result = svc.call(name, wrap(known[0]))
             if not result.ok or not values_equal(result.output, known[1]):
-                raise RuntimeError(f"invalid fixture: {name}")
+                raise RuntimeError(f"invalid fixture: {name} {result.error or 'wrong output'}")
         start = time.monotonic()
         for _ in range(1 if preflight else 3):
             result = svc.call(name, args)
@@ -115,7 +115,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", required=True, action="store_true")
     parser.add_argument("--suite", choices=["original", "dev", "holdout", "regression", "transfer",
-                                            "recovery", "independent"], default="original")
+                                            "recovery", "independent", "stability", "external"], default="original")
+    parser.add_argument("--serial", action="store_true", help="Run one skill at a time on resource-limited hosts")
     parser.add_argument("--env", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     opt = parser.parse_args()
@@ -157,9 +158,19 @@ if __name__ == "__main__":
     elif opt.suite == "independent":
         from business_independent import INDEPENDENT
         cases = INDEPENDENT
+    elif opt.suite == "stability":
+        from business_independent import INDEPENDENT
+        folder = Path(__file__).resolve().parents[1] / "eval"
+        misses = {r["name"] for tag in ("A", "B")
+                  for r in json.loads((folder / f"independent-{tag}.json").read_text())["cases"]
+                  if r["status"] != "pass"}
+        cases = [case for case in INDEPENDENT if case[0] in misses]
+    elif opt.suite == "external":
+        from business_external import EXTERNAL
+        cases = EXTERNAL
     digest = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=1 if opt.serial else 3) as pool:
         results = list(pool.map(lambda case: run(config, case), cases))
-    report = dict(model=config.llm_model, suite=opt.suite, fixture_sha256=digest,
+    report = dict(model=config.llm_model, suite=opt.suite, serial=opt.serial, fixture_sha256=digest,
                   passed=sum(r["status"] == "pass" for r in results), cases=results)
     opt.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

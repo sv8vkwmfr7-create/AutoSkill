@@ -265,6 +265,8 @@ class Generator:
                 elif not match_expected(result.data, case["expected"]):
                     got = json.dumps(result.data, ensure_ascii=True, default=str)[:200]
                     want = "按契约独立核对" if case.get("source") else json.dumps(case["expected"], ensure_ascii=True)[:200]
+                    if case.get("source") and isinstance(result.data, dict) and not isinstance(case["expected"], dict):
+                        want += "，移除多余的对象包装，直接返回计算结果，并同步修正自测的返回类型"
                     problems.append(f"用例[{i}] 结果不符: got={got} want={want}")
             if problems:
                 return "沙箱自测未通过（共 %d 组用例）:\n" % len(skill.tests) + "\n".join(problems)

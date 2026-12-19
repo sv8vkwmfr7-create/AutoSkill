@@ -29,7 +29,7 @@ from .config import Settings
 from .embeddings import make_embedder
 from .executor import Executor, make_executor
 from .generator import Generator
-from .learning import derive_case, failure_case, ratio_probes, read_cases
+from .learning import derive_case, failure_case, output_types, ratio_probes, read_cases, signed_probes
 from .llm import LLMClient
 from .metrics import Metrics
 from .registry import SkillRegistry
@@ -520,14 +520,22 @@ class AutoSkillService:
                     cases.append(case)
             stage = "freeze"
             self.registry.freeze_cases(meta.name, version, pending, frozen)
-            for probe in ratio_probes(meta, pending[0]["input"]):
+            sample = pending[0]["input"]
+            for probe in (*ratio_probes(meta, sample), *signed_probes(meta, sample)):
                 if any(values_equal(c["input"], probe) for c in cases):
                     continue
                 prior = self._execute(meta, probe)
-                if prior.ok and type(prior.data) in (int, float) and 0 <= prior.data <= 1:
+                signed = isinstance(next(iter(probe.values())), str)
+                valid_ratio = type(prior.data) in (int, float) and 0 <= prior.data <= 1
+                if prior.ok and (isinstance(prior.data, str) if signed else valid_ratio):
                     cases.append({"input": probe, "expected": prior.data, "source": "existing",
                                   "error_type": "boundary_check"})
             prompt = f"{meta.description}\n原参数定义：{json_dumps(meta.params_schema)}"
+            observed = output_types(tests)
+            if observed:
+                prompt += f"\nprevious_output_types={json_dumps(observed)}。沿用旧版结果类型，契约规定的特殊值优先。"
+                if "object" not in observed:
+                    prompt += "直接返回结果本身，禁止用对象包装或附加解释字段。tests 的 expected 同样遵守。"
             stage = "generation"
             gen = self.generator.generate(prompt, target_name=meta.name, regressions=cases, schema=meta.params_schema)
             if not gen.ok:

@@ -33,6 +33,8 @@ Copy-Item .env.example .env
 
 ### 从真实调用失败中学习
 
+**[8 项未稳定场景修复报告](eval/stability-report.md)**　已增加输出类型约束、逐字符回归预期和正负边界探针。DeepSeek 余额不足前，串行实测第一轮 7/8，第二轮仅前三项取得结果。停止付费调用后，8 项脚本化离线回放全部通过。40 个新业务场景已固定，等待模型额度后实测。
+
 **[最新 DeepSeek 实测](eval/independent-report.md)**　上轮 9 个失败场景在修复后连续两轮全部通过。冻结代码后另选 36 个公开项目业务场景，两轮通过 29 项和 28 项，**28/36（77.8%）两轮都通过**。新组使用改编规则和自建故障函数，未测生产流量。修复事件的 `stage` 字段记录失败阶段。
 
 **[上一轮独立实测](eval/transfer-report.md)**　合同期限、包裹重量、广告点击率三个旧故障两轮均通过，每项核对 7 个输入。冻结代码后，另选 30 个公开项目业务场景，用 DeepSeek 实测两轮，同样的 **21/30（70%）** 通过。每轮 1 项未采集，8 项未升级。新旧题目不同，不能直接比较百分比。
@@ -73,6 +75,8 @@ Copy-Item .env.example .env
 AutoSkill retrieves candidate skills, asks a model to select a match and generates a function when needed. New candidates pass static checks and self-tests before registration. Repeated failures isolate a skill and trigger a repair path with shadow testing.
 
 ### Learning from failed calls
+
+**[Eight unstable cases](eval/stability-report.md)** · Added output-type constraints, per-character oracle validation and signed boundary probes. Before the DeepSeek balance failure, serial run A passed 7/8. Run B completed only three cases. All eight scripted offline replays passed. Forty fresh business cases are frozen for a later live run.
 
 **[Latest DeepSeek evaluation](eval/independent-report.md)** · All nine previous misses passed twice after repair. With code frozen, 29 and 28 of 36 new cases passed respectively. **28/36 (77.8%) passed both runs.** The suite adapts public project rules with constructed faulty functions. Production performance remains unmeasured. Repair events now report the failure `stage`.
 

@@ -161,3 +161,49 @@ def test_masking_respects_domain_and_size_limits():
     fake = failure_case(meta, {"x": 9876543.25}, "ValueError: test")["input"]["x"]
     assert 1000 < fake < 1000000 and not fake.is_integer()
     assert failure_case(meta, {"x": float("inf")}, "ValueError: test") is None
+
+
+def test_repair_prompt_uses_previous_type_without_previous_values(tmp_path):
+    from .conftest import ADD_SKILL
+    model = FakeLLM([{"expected": 7}, ADD_SKILL])
+    svc = make_service(tmp_path, llm=model, breaker_threshold=1, max_repair_rounds=0)
+    meta = svc.registry.register("compute_total", "计算合计", [], ADD_SKILL["params"],
+                                 "def run(params):\n    raise ValueError('invalid')\n",
+                                 [{"input": {"a": 73451, "b": 2}, "expected": 73453}])
+    svc.call(meta.name, {"a": 3, "b": 4})
+    prompt = model.calls[1]["user"]
+    assert "previous_output_types" in prompt
+    assert "73451" not in prompt and "73453" not in prompt
+
+
+def test_per_character_oracle_requires_one_result_per_character():
+    meta = SkillMeta("convert_text", "按电话键盘将英文字母转数字，其余字符保留", [], {})
+    failure = {"input": {"x": "x-yz"}}
+    tests = [{"input": {"x": "1"}, "expected": "1"}]
+    model = FakeLLM([{"expected": ["9", "-", "9", "9"]}, {"expected": ["9", "-", "99"]}])
+    assert derive_case(model, meta, failure, tests)["expected"] == "9-99"
+    with pytest.raises(ValueError):
+        derive_case(model, meta, failure, tests)
+
+
+def test_signed_string_probes_cover_both_directions():
+    from autoskill.learning import signed_probes
+    schema = {"properties": {"hours": {"type": "string"}}}
+    meta = SkillMeta("time_label", "整数字符串，正负显示方向", [], schema)
+    assert not list(signed_probes(meta, {"hours": "2"}))
+    meta.stable_version = meta.version
+    assert list(signed_probes(meta, {"hours": "2"})) == [{"hours": "-1"}, {"hours": "1"}]
+    assert not list(signed_probes(meta, {"hours": "abc"}))
+
+
+def test_retry_reports_wrapper_without_revealing_expected_value(tmp_path):
+    from .conftest import ADD_SKILL
+    model = FakeLLM([{"expected": 754831}, ADD_SKILL, ADD_SKILL])
+    svc = make_service(tmp_path, llm=model, breaker_threshold=1, max_repair_rounds=1)
+    meta = svc.registry.register("add_numbers", "数字相加", [], ADD_SKILL["params"],
+                                 "def run(params):\n    raise ValueError('invalid')\n",
+                                 [{"input": {"a": 1, "b": 1}, "expected": 2}])
+    svc.call(meta.name, {"a": 17, "b": 4})
+    retry = model.calls[-1]["user"]
+    assert "多余的对象包装" in retry and "754831" not in retry
+    assert meta.version == 1

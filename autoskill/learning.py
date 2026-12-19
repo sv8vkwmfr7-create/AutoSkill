@@ -150,18 +150,41 @@ def ratio_probes(meta, params: dict):
             yield probe
 
 
+def signed_probes(meta, params: dict):
+    """有方向的整数字符串以 ±1 检查符号和单复数边界。"""
+    if meta.stable_version != meta.version or len(params) != 1:
+        return
+    key, value = next(iter(params.items()))
+    if not isinstance(value, str) or not re.fullmatch(r"[+-]?[0-9]+", value):
+        return
+    if all(word in meta.description for word in ("整数字符串", "正", "负")):
+        for sign in ("-1", "1"):
+            if validate_params({key: sign}, meta.params_schema)[0]:
+                yield {key: sign}
+
+
+def output_types(tests: list[dict]) -> list[str]:
+    types = {int: "integer", float: "number", str: "string", bool: "boolean",
+             list: "array", dict: "object", type(None): "null"}
+    observed = {types[type(t["expected"])] for t in tests
+                if not (isinstance(t["expected"], dict) and "_check" in t["expected"])}
+    return sorted(observed)
+
+
 def derive_case(llm, meta, failure: dict, tests: list[dict]) -> dict:
     """先冻结预期，禁止用待测代码输出给自己判分。"""
     for test in tests:
         if values_equal(test["input"], failure["input"]):
             return {**failure, "expected": test["expected"], "source": "existing"}
     request = {"description": meta.description, "schema": meta.params_schema, "input": failure["input"]}
-    types = {int: "integer", float: "number", str: "string", bool: "boolean",
-             list: "array", dict: "object", type(None): "null"}
-    observed = {types[type(t["expected"])] for t in tests
-                if not (isinstance(t["expected"], dict) and "_check" in t["expected"])}
+    observed = output_types(tests)
     if observed:
-        request["previous_output_types"] = sorted(observed)
+        request["previous_output_types"] = observed
+    value = next(iter(failure["input"].values()), None)
+    if (observed == ["string"] and len(failure["input"]) == 1 and isinstance(value, str)
+            and "字母" in meta.description and "其余字符保留" in meta.description
+            and ("键盘" in meta.description or "逐字符" in meta.description)):
+        request["characters"] = list(value)
     widths = {k: [len(c.encode("utf-8")) for c in v] for k, v in failure["input"].items()
               if isinstance(v, str) and not v.isascii()}
     if widths:
@@ -170,7 +193,8 @@ def derive_case(llm, meta, failure: dict, tests: list[dict]) -> dict:
         '你是独立的回归测试设计者。按技能契约计算 input 的精确结果，返回 {"expected": ...}。'
         '先核对边界条件和所有例外规则。整数整除须以商乘回除数核对，余数非零就是不整除。'
         '区分字符、字节和转义序列，utf8_bytes_per_character 是逐字符字节宽度。'
-        '参考 previous_output_types 核对返回类型，契约约定的特殊值优先。'
+        '参考 previous_output_types 核对返回类型，契约约定的特殊值优先。字符串直接作为 expected，禁止套用输入对象。'
+        '仅当提供 characters 时，expected 改为按序逐字符转换的数组，每个字符对应一个单字符字符串，保留分隔符。'
         '先判断当前输入符合哪个分支和单位，再计算。逐条应用缺省、上下限和舍入，最后按要求汇总。'
         '缺失字段按契约处理，不要把 0 或 false 当成缺失。'
         '数字字符串按整体数值判断范围，超出指定转换范围且要求原样时返回原字符串。'
@@ -182,5 +206,12 @@ def derive_case(llm, meta, failure: dict, tests: list[dict]) -> dict:
     )
     if set(answer) != {"expected"} or isinstance(answer["expected"], dict) and "_check" in answer["expected"]:
         raise ValueError("无法确定回归用例的预期值")
+    if "characters" in request:
+        parts = answer["expected"]
+        if (not isinstance(parts, list) or len(parts) != len(value)
+                or not all(isinstance(c, str) and len(c) == 1 and (src.isalpha() or src == c)
+                           for src, c in zip(value, parts))):
+            raise ValueError("逐字符转换的长度或保留字符不符")
+        answer["expected"] = "".join(parts)
     json.dumps(answer, allow_nan=False)
     return {**failure, "expected": answer["expected"], "source": "model"}
