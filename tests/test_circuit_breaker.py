@@ -22,6 +22,24 @@ def make_registry(tmp_path):
 
 
 class TestBreaker:
+    def test_stability_requires_consecutive_successes_after_restart(self, tmp_path):
+        reg = make_registry(tmp_path)
+        reg.rollback_min_successes = 3
+        reg.record_success("calc_demo")
+        reg.record_failure("calc_demo")
+        reg.scan()
+        reg.record_success("calc_demo")
+        meta = reg.record_success("calc_demo")
+        assert meta.stable_version == 0
+        assert meta.promoted_successes == 2
+        assert reg.record_success("calc_demo").stable_version == 1
+
+    def test_single_success_threshold_after_failure(self, tmp_path):
+        reg = make_registry(tmp_path)
+        reg.rollback_min_successes = 1
+        reg.record_failure("calc_demo")
+        assert reg.record_success("calc_demo").stable_version == 1
+
     def test_failures_below_threshold(self, tmp_path):
         reg = make_registry(tmp_path)
         reg.record_failure("calc_demo")

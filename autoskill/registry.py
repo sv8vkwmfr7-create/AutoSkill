@@ -62,18 +62,11 @@ class SkillRegistry:
             if meta is None:
                 return None
             meta.promoted_successes += 1
-            marked = False
-            if meta.fail_streak or meta.status != ACTIVE:
-                meta.fail_streak = 0
-                if meta.status == QUARANTINED:  # 理论不可达：隔离技能不允许被调用
-                    meta.status = ACTIVE
-            elif (meta.promoted_successes >= self.rollback_min_successes
-                  and meta.stable_version != meta.version):
-                # 连续成功达标：当前版本记为"已验证稳定"（作为将来自动回退的目标）
+            meta.fail_streak = 0
+            meta.status = ACTIVE
+            if meta.promoted_successes >= self.rollback_min_successes:
                 meta.stable_version = meta.version
-                marked = True
-            if meta.fail_streak == 0 or marked:
-                self._persist(meta)
+            self._persist(meta)
             return meta
 
     def record_failure(self, name: str) -> tuple[SkillMeta | None, bool]:
@@ -83,6 +76,7 @@ class SkillRegistry:
             if meta is None:
                 return None, False
             meta.fail_streak += 1
+            meta.promoted_successes = 0
             meta.updated_at = time.time()
             quarantined_now = False
             if meta.fail_streak >= self.breaker_threshold and meta.status == ACTIVE:

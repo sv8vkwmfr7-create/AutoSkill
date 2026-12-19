@@ -31,11 +31,31 @@ Copy-Item .env.example .env
 
 查看返回的 `path` 与技能列表，再换个问法测试复用。仓库中的 [2026-11-19 评测](eval/report.md) 记录了 15/15 次池内路由正确、14/15 次新技能生成通过校验。样本与运行环境见报告。
 
+### 升级前如何检查旧功能
+
+假设字符串重复技能已经能把 `xy` 重复两次得到 `xyxy`。候选版本虽然答对了当前请求 `ab × 3`，却把旧输入算错了。只要稳定版的 `tests.json` 收录了这条用例，AutoSkill 就会拦下这次升级，保留原版本和原有隔离状态。
+
+1. **判定稳定**　默认连续成功 2 次才标为稳定版。一次失败会清零连续成功次数。可通过 `AUTOSKILL_ROLLBACK_MIN_SUCCESSES` 调整门槛。
+2. **回放旧用例**　同名纯计算技能升级时，先运行最近稳定版保存的测试，再执行当前请求。测试文件缺失、损坏或用例失败都会阻止切换。没有稳定版或旧用例为空时，仅保留候选自测和当前请求检查。
+3. **查看结果**　`detail.regression_cases` 是基线用例总数，`detail.regression_failed_case` 是首个失败用例的下标，从 0 开始。声明网络访问的技能跳过历史回放，避免重复请求。
+
+[回归测试](tests/test_production.py) · [稳定版判定测试](tests/test_circuit_breaker.py) · [升级逻辑](autoskill/service.py)
+
 ## English
 
 **Reuse an existing tool or generate a tested Python function for a new request.** Python 3.12+ · [MIT](LICENSE)
 
 AutoSkill retrieves candidate skills, asks a model to select a match and generates a function when needed. New candidates pass static checks and self-tests before registration. Repeated failures isolate a skill and trigger a repair path with shadow testing.
+
+### How upgrades preserve existing behavior
+
+A candidate could correctly repeat `ab` three times yet silently return the wrong answer for `xy` twice. If the stable version includes the second case, replay catches the regression before the candidate goes live.
+
+- A version becomes stable after two consecutive successes by default. A failure resets the streak. Set `AUTOSKILL_ROLLBACK_MIN_SUCCESSES` to change the threshold.
+- For a same-name upgrade without network access, AutoSkill replays the most recent stable version’s saved tests before trying the current request. Missing or malformed test files and failing cases block promotion. Skills with outbound access skip replay to avoid duplicate requests.
+- `detail.regression_cases` gives the baseline size. `detail.regression_failed_case` identifies the first failing case by zero-based index. Without a stable version or with an empty baseline, candidate self-tests and the current request still apply.
+
+See the [regression tests](tests/test_production.py) and [stability tests](tests/test_circuit_breaker.py). Replay covers saved cases only.
 
 ### Try it on Windows
 
@@ -47,7 +67,7 @@ Use the local executor for development only. Review the [deployment guide](docs/
 | --- | --- |
 | `ensure` | Find or generate a skill and run it |
 | `skills` / `call` | Inspect the registry or invoke a named skill |
-| `agent` / `serve` | Run a conversation turn or start the API |
+| `agent` / `serve` | Run a conversation turn or start the API and web interface at `/ui` |
 | `selfcheck` / `eval` | Check the pipeline or run the frozen evaluation |
 | `rebuild` | Reconcile the registry and vector index |
 
@@ -108,7 +128,7 @@ autoskill/            核心包
 eval/evalset.json     评测集（人工期望值，冻结）
 skills/               技能库（运行时生成：<name>/v{n}/impl.py + skill.json）
 docs/                 架构文档 / 面试 Q&A
-tests/                pytest（97 用例，全离线）
+tests/                pytest（含可选的真实 HTTP 检查）
 scripts/              执行器对比基准（local vs docker）
 ```
 
@@ -116,4 +136,4 @@ scripts/              执行器对比基准（local vs docker）
 
 - 本地执行器仅供开发。Docker 模式需安装 Docker 并配置 `AUTOSKILL_EXECUTOR=docker`，仍需审查运行权限和资源限制。
 - HTTP 类技能走 **egress 白名单**：操作员配置 `AUTOSKILL_EGRESS_HOSTS=api.github.com,...`，生成器声明的域名必须是部署白名单子集，运行时四点校验（DNS/连接/发送/URL）只放行白名单域名；未配置 = 全禁网（默认）
-- 不做多租户、前端面板、分布式、技能市场、运行时 pip 装依赖——被问到就答"MVP 边界，扩容方案见文档"
+- 运行 `python -m autoskill serve --port 8000` 后，打开 http://127.0.0.1:8000/ui 体验内置界面。当前项目面向单实例使用。

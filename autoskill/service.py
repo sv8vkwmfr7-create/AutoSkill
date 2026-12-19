@@ -33,7 +33,7 @@ from .llm import LLMClient
 from .metrics import Metrics
 from .registry import SkillRegistry
 from .router import RouteResult, Router
-from .schemas import ACTIVE, QUARANTINED, validate_params
+from .schemas import ACTIVE, QUARANTINED, match_expected, validate_params
 from .vectorstore import BaseStore, make_vector_store
 
 logger = logging.getLogger("autoskill.service")
@@ -473,6 +473,24 @@ class AutoSkillService:
         return None
 
     # ---- 内部 -----------------------------------------------------------
+    def _check_stable_cases(self, candidate: Path, stable_version: int, detail: dict) -> str:
+        baseline = candidate / f"v{stable_version}" / "tests.json"
+        try:
+            cases = json.loads(baseline.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return f"无法读取稳定版 v{stable_version} 的 tests.json"
+        if not isinstance(cases, list) or not all(
+            isinstance(c, dict) and isinstance(c.get("input"), dict) and "expected" in c for c in cases
+        ):
+            return f"稳定版 v{stable_version} 的 tests.json 格式错误"
+        detail["regression_cases"] = len(cases)
+        for i, case in enumerate(cases):
+            check = self.executor.execute(candidate, case["input"], timeout_s=self.settings.exec_timeout_s)
+            if not check.ok or not match_expected(check.data, case["expected"]):
+                detail["regression_failed_case"] = i
+                return f"未通过稳定版 v{stable_version} 回归用例[{i}]"
+        return ""
+
     def _promote_with_shadow(self, requirement: str, gen, old_meta, target_name: str | None,
                              timings: dict, detail: dict, t0: float) -> EnsureResult:
         """升级/修复的影子验证门禁：候选版本先用真实需求参数执行，通过才热替换；
@@ -508,6 +526,17 @@ class AutoSkillService:
             if gen.skill.egress:
                 meta_data["egress"] = gen.skill.egress
             meta_path.write_text(json.dumps(meta_data, ensure_ascii=False), encoding="utf-8")
+            # 只回放纯计算技能，避免重复发起外部请求。
+            if old_meta.stable_version and not meta_data.get("egress"):
+                regression_error = self._check_stable_cases(dst, old_meta.stable_version, detail)
+                if regression_error:
+                    detail["shadow_rollback"] = True
+                    return EnsureResult(
+                        ok=False, path="generated", skill=name,
+                        error=f"候选 v{version} 未切换版本：{regression_error}",
+                        rounds=max(gen.rounds - 1, 0),
+                        elapsed_s=self._elapsed(t0, timings), detail=detail,
+                    )
             exec_res = self.executor.execute(dst, params, timeout_s=self.settings.exec_timeout_s)
         finally:
             shutil.rmtree(staging, ignore_errors=True)

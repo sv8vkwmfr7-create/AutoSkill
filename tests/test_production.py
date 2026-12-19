@@ -349,6 +349,58 @@ class TestShadowGate:
         ],
     }
 
+    def test_stable_regression_blocks_silent_wrong_answer(self, tmp_path):
+        svc = make_service(tmp_path, llm=FakeLLM([]))
+        skill = self.V2_GOOD
+        name = skill["name"]
+        svc.registry.register(
+            name=name, description=skill["description"], tags=skill["tags"],
+            params_schema=skill["params"], impl_code=skill["impl_code"],
+            tests=[{"input": {"text": "xy", "repeat": 2}, "expected": "xyxy"}],
+        )
+        for _ in range(2):
+            svc.registry.record_success(name)
+        for _ in range(3):
+            svc.registry.record_failure(name)
+        bad = dict(skill, impl_code=(
+            "def run(params):\n"
+            "    if params['text'] == 'xy':\n"
+            "        return 'wrong'\n"
+            "    return params['text'] * params['repeat']\n"
+        ))
+        args = {"params": {"text": "ab", "repeat": 3}}
+        svc.set_llm(FakeLLM([bad, args, skill, args]))
+        rejected = svc.ensure("把字符串 ab 重复 3 次")
+        assert not rejected.ok
+        assert rejected.detail["regression_failed_case"] == 0
+        assert svc.registry.get(name).version == 1
+        assert svc.registry.get(name).status == "quarantined"
+        accepted = svc.ensure("把字符串 ab 重复 3 次")
+        assert accepted.ok, accepted.error
+        assert accepted.output == "ababab"
+        assert accepted.detail["regression_cases"] == 1
+        assert svc.registry.get(name).version == 2
+
+    @pytest.mark.parametrize("contents", [None, "{", "[{}]"])
+    def test_invalid_stable_baseline_preserves_current_version(self, tmp_path, contents):
+        svc = make_service(tmp_path, llm=FakeLLM([]))
+        name = self._quarantined_skill(svc)
+        for _ in range(2):
+            svc.registry.record_success(name)
+        for _ in range(3):
+            svc.registry.record_failure(name)
+        baseline = svc.registry.skill_dir(name) / "v1" / "tests.json"
+        if contents is None:
+            baseline.unlink()
+        else:
+            baseline.write_text(contents, encoding="utf-8")
+        svc.set_llm(FakeLLM([self.V2_GOOD, {"params": {"text": "ab", "repeat": 3}}]))
+        result = svc.ensure("把字符串 ab 重复 3 次")
+        assert not result.ok
+        assert result.detail["shadow_rollback"]
+        assert "tests.json" in result.error
+        assert svc.registry.get(name).version == 1
+
     def test_repair_shadow_promote(self, tmp_path):
         svc = make_service(tmp_path, llm=FakeLLM([]))
         name = self._quarantined_skill(svc)
