@@ -84,10 +84,12 @@ class Generator:
         if target_name:
             user_prompt += f"\n\n本次是升级修复。技能名必须为：{target_name}"
         if regressions:
+            user_prompt += "\n严格保留外层参数名和嵌套层级，测试 input 也必须匹配原始 schema。按需求处理缺省值，保留有效零值。"
             user_prompt += "\n自测使用简短、易核对的输入，覆盖普通和边界情况。索引、计数类请逐项核对预期值。"
             user_prompt += "在 JSON 中直接写可见 Unicode 字符，控制字符使用合法 JSON 转义，禁止 Python 专用转义。"
-            user_prompt += "\n保持原入参定义，禁止联网。修复通用逻辑，禁止硬编码样例。必须通过以下回归用例：\n"
-            user_prompt += json.dumps(regressions, ensure_ascii=False)
+            user_prompt += "\n保持原入参定义，禁止联网。根据契约独立实现通用逻辑，不得硬编码。旧版故障输入与异常类型：\n"
+            failures = [{"input": r["input"], "error_type": r.get("error_type")} for r in regressions]
+            user_prompt += json.dumps(failures, ensure_ascii=False)
 
         total_attempts = 1 + self.settings.max_repair_rounds
         feedback = ""
@@ -240,7 +242,9 @@ class Generator:
                 elif not result.ok:
                     problems.append(f"用例[{i}] 运行失败: {result.error[:300]}")
                 elif not match_expected(result.data, case["expected"]):
-                    problems.append(f"用例[{i}] 结果不符: got={json.dumps(result.data, ensure_ascii=True, default=str)[:200]} want={json.dumps(case['expected'], ensure_ascii=True, default=str)[:200]}")
+                    got = json.dumps(result.data, ensure_ascii=True, default=str)[:200]
+                    want = "按契约独立核对" if case.get("source") else json.dumps(case["expected"], ensure_ascii=True)[:200]
+                    problems.append(f"用例[{i}] 结果不符: got={got} want={want}")
             if problems:
                 return "沙箱自测未通过（共 %d 组用例）:\n" % len(skill.tests) + "\n".join(problems)
             return ""

@@ -1,0 +1,186 @@
+{
+  "model": "deepseek-chat",
+  "suite": "dev",
+  "fixture_sha256": "6e67ba828685998bb26693f13ebb23f4c946b24d0c699b0c32648aace7954010",
+  "passed": 13,
+  "cases": [
+    {
+      "name": "invoice_alloc",
+      "status": "pass",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 3.77,
+      "calls": 2,
+      "prompt_tokens": 1383,
+      "completion_tokens": 227
+    },
+    {
+      "name": "cart_net",
+      "status": "wrong_result",
+      "failed": [
+        "trigger"
+      ],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 4.08,
+      "calls": 2,
+      "prompt_tokens": 1509,
+      "completion_tokens": 330
+    },
+    {
+      "name": "reconcile_qty",
+      "status": "pass",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 4.06,
+      "calls": 2,
+      "prompt_tokens": 1434,
+      "completion_tokens": 258
+    },
+    {
+      "name": "voucher_line",
+      "status": "pass",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 3.09,
+      "calls": 2,
+      "prompt_tokens": 1486,
+      "completion_tokens": 372
+    },
+    {
+      "name": "sku_labels",
+      "status": "pass",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 3.35,
+      "calls": 2,
+      "prompt_tokens": 1394,
+      "completion_tokens": 318
+    },
+    {
+      "name": "basket_min",
+      "status": "pass",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 2.91,
+      "calls": 2,
+      "prompt_tokens": 1374,
+      "completion_tokens": 305
+    },
+    {
+      "name": "delivery_ref",
+      "status": "pass",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 3.13,
+      "calls": 2,
+      "prompt_tokens": 1384,
+      "completion_tokens": 242
+    },
+    {
+      "name": "open_count",
+      "status": "pass",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 2.8,
+      "calls": 2,
+      "prompt_tokens": 1432,
+      "completion_tokens": 237
+    },
+    {
+      "name": "lead_rate",
+      "status": "pass",
+      "failed": [],
+      "exception": "ZeroDivisionError",
+      "stage": null,
+      "seconds": 3.71,
+      "calls": 2,
+      "prompt_tokens": 1450,
+      "completion_tokens": 293
+    },
+    {
+      "name": "warehouse_total",
+      "status": "not_promoted",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": "ValueError",
+      "seconds": 4.3,
+      "calls": 3,
+      "prompt_tokens": 2725,
+      "completion_tokens": 620
+    },
+    {
+      "name": "invoice_import",
+      "status": "pass",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 3.57,
+      "calls": 2,
+      "prompt_tokens": 1381,
+      "completion_tokens": 338
+    },
+    {
+      "name": "tier_label",
+      "status": "pass",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 2.79,
+      "calls": 2,
+      "prompt_tokens": 1368,
+      "completion_tokens": 229
+    },
+    {
+      "name": "event_duration",
+      "status": "not_promoted",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": "ValueError",
+      "seconds": 4.92,
+      "calls": 3,
+      "prompt_tokens": 2525,
+      "completion_tokens": 645
+    },
+    {
+      "name": "reorder_units",
+      "status": "pass",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 2.91,
+      "calls": 2,
+      "prompt_tokens": 1477,
+      "completion_tokens": 286
+    },
+    {
+      "name": "order_channels",
+      "status": "pass",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 2.92,
+      "calls": 2,
+      "prompt_tokens": 1428,
+      "completion_tokens": 310
+    },
+    {
+      "name": "sku_suffix",
+      "status": "pass",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 3.34,
+      "calls": 2,
+      "prompt_tokens": 1372,
+      "completion_tokens": 230
+    }
+  ]
+}

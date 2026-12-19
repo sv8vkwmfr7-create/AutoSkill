@@ -1,5 +1,6 @@
 """Paid, opt-in live model benchmark. Run from the repository root with --live."""
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -61,35 +62,49 @@ def field(x):
     return {"type": "string" if isinstance(x, str) else "integer"}
 
 
-def run(config, case):
-    name, description, predicate, expr, trigger, known, *hidden = case
-    args = params(trigger[0])
-    schema = {"type": "object", "required": list(args), "properties": {k: field(v) for k, v in args.items()}}
-    body = "".join(f"    {k} = params[{k!r}]\n" for k in args)
-    impl = f"def run(params):\n{body}    if {predicate}:\n        raise ValueError('fixture')\n    return {expr}\n"
+def run(config, case, *, preflight=False):
+    name, description, spec, expr, trigger, known, *hidden = case
+    if isinstance(spec, dict):
+        def wrap(value):
+            return {"x": value}
+        schema = {"type": "object", "required": ["x"], "properties": {"x": spec}}
+        impl = f"def run(params):\n    x = params['x']\n    return {expr}\n"
+    else:
+        wrap = params
+        original = wrap(trigger[0])
+        schema = {"type": "object", "required": list(original), "properties": {k: field(v) for k, v in original.items()}}
+        body = "".join(f"    {k} = params[{k!r}]\n" for k in original)
+        impl = f"def run(params):\n{body}    if {spec}:\n        raise ValueError('fixture')\n    return {expr}\n"
+    args = wrap(trigger[0])
     with tempfile.TemporaryDirectory() as tmp:
         svc = AutoSkillService(replace(config, skills_dir=Path(tmp)/"skills", data_dir=Path(tmp)/"data"))
         meta = svc.registry.register(name, description, [], schema, impl, [
-            {"input": params(known[0]), "expected": known[1]}])
+            {"input": wrap(known[0]), "expected": known[1]}])
         for _ in range(2):
-            if not values_equal(svc.call(name, params(known[0])).output, known[1]):
+            result = svc.call(name, wrap(known[0]))
+            if not result.ok or not values_equal(result.output, known[1]):
                 raise RuntimeError(f"invalid fixture: {name}")
         start = time.monotonic()
-        for _ in range(3):
+        for _ in range(1 if preflight else 3):
             result = svc.call(name, args)
-            if result.ok or not result.error.startswith("ValueError: fixture"):
-                raise RuntimeError(f"expected injected failure: {name}")
+            kind = (result.error or "").partition(":")[0]
+            if result.ok or kind not in {"ValueError", "KeyError", "ZeroDivisionError", "IndexError", "TypeError"}:
+                raise RuntimeError(f"expected runtime failure: {name} {kind}")
+        if preflight:
+            return kind
         events = [e for e in svc.events() if e["kind"] == "repair"]
         promoted = meta.version > 1
         status = "not_captured" if not events else "not_promoted"
         failed = []
         if promoted:
             for label, (x, expected) in zip(("trigger", "known", "hidden1", "hidden2"), (trigger, known, *hidden)):
-                out = svc.executor.execute(svc.registry.skill_dir(name), params(x), timeout_s=config.exec_timeout_s)
+                out = svc.executor.execute(svc.registry.skill_dir(name), wrap(x), timeout_s=config.exec_timeout_s)
                 if not out.ok or not values_equal(out.data, expected):
                     failed.append(label)
             status = "wrong_result" if failed else "pass"
-        row = dict(name=name, status=status, failed=failed, seconds=round(time.monotonic()-start, 2),
+        row = dict(name=name, status=status, failed=failed, exception=kind,
+                   stage=events[-1].get("error_kind") if events else None,
+                   seconds=round(time.monotonic()-start, 2),
                    **svc.llm.snapshot_usage())
         print(json.dumps(row), flush=True)
         return row
@@ -98,6 +113,7 @@ def run(config, case):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", required=True, action="store_true")
+    parser.add_argument("--suite", choices=["original", "dev", "holdout"], default="original")
     parser.add_argument("--env", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     opt = parser.parse_args()
@@ -112,7 +128,16 @@ if __name__ == "__main__":
     config = Settings(llm_api_key=settings.llm_api_key, llm_base_url=settings.llm_base_url, llm_model=settings.llm_model,
                       embedding_backend="local", vector_store="local", llm_temperature=0, max_repair_rounds=1,
                       llm_timeout_s=60)
+    cases = CASES
+    if opt.suite == "dev":
+        from business_cases import DEV
+        cases = DEV
+    elif opt.suite == "holdout":
+        from business_holdout import HOLDOUT
+        cases = HOLDOUT
+    digest = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()
     with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(lambda case: run(config, case), CASES))
-    report = dict(model=config.llm_model, passed=sum(r["status"] == "pass" for r in results), cases=results)
+        results = list(pool.map(lambda case: run(config, case), cases))
+    report = dict(model=config.llm_model, suite=opt.suite, fixture_sha256=digest,
+                  passed=sum(r["status"] == "pass" for r in results), cases=results)
     opt.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

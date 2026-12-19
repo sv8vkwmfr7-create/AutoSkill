@@ -33,7 +33,9 @@ Copy-Item .env.example .env
 
 ### 从真实调用失败中学习
 
-**[DeepSeek 实测报告](eval/repair-report.md)**　12 个合成故障中，基线修复 6 个，优化后连续两轮各修复 12 个。每项都要通过原故障、旧用例和两个额外输入。该结果只覆盖这组纯计算技能。合成文本仍保留字符宽度、重复关系和部分分隔符。
+**[DeepSeek 业务场景评测](eval/business-report.md)**　36 个新场景中，16 个用于调优，另 20 个用于独立验收。验收组基线通过 4/20，优化后两轮均通过 17/20（85%）。每轮有一个版本虽已替换，却在额外检查中算错，已计为失败。场景来自公开业务规则和自建故障实现，尚未测量生产流量中的成功率。
+
+[早期 12 项合成故障实验](eval/repair-report.md) · [业务用例](scripts/business_cases.py) · [验收用例](scripts/business_holdout.py)
 
 例如，加法技能在输入 `7, 5` 时抛出异常。AutoSkill 先用旧版本复现，再把预期结果 `12` 固定为回归测试。即使候选代码通过了自己的测试，返回 `99` 也会触发重试。通过验证后，用例会随新版本写入 `skills/<name>/vN/tests.json`，后续升级继续回放。
 
@@ -44,7 +46,7 @@ Copy-Item .env.example .env
 
 **预期值从哪里来？** 优先使用当前版本同输入的测试。缺少答案时，模型先按技能描述与参数定义推导预期，再单独生成代码。来源记录为 `existing` 或 `model`。模型也可能推断错误，重要规则请用人工测试覆盖。无法确定预期、复现失败或验证不通过时不会发布候选。可在 `/events` 查看 `repair` 记录。
 
-**数据和费用**　默认开启，设 `AUTOSKILL_FAILURE_LEARNING=0` 后重启可关闭。每个技能最多保留 5 个待处理样例，存于本地 `skill.json` 的 `pending_failures`。只采集部分运行异常，跳过网络技能、公开演示模式、未声明字段和疑似敏感字段。短文本替换成合成字符并验证能否复现。小数值、布尔值和短数值列表可能原样保存并发送给配置的模型，修复会增加延迟和模型费用。字段筛选无法识别所有隐私数据。原有调用日志独立于此功能。
+**数据和费用**　默认开启，设 `AUTOSKILL_FAILURE_LEARNING=0` 后重启可关闭。每个技能最多保留 5 个待处理样例，存于本地 `skill.json` 的 `pending_failures`。只采集部分运行异常，跳过网络技能和公开演示模式。对象和列表最多嵌套 4 层，未声明字段和疑似敏感字段会使整条样例跳过。文本替换后仍保留字符宽度、重复关系和部分分隔符。嵌套数据中的数值和布尔值可能原样保存并发送给模型。字段筛选无法识别所有隐私数据。修复会增加延迟和模型费用，原有调用日志独立于此功能。
 
 **离线复现**　安装开发依赖后执行 `python -m pytest tests/test_failure_learning.py -q`。[专项测试](tests/test_failure_learning.py) 使用真实子进程执行技能，模型回复由脚本提供。
 
@@ -66,7 +68,9 @@ AutoSkill retrieves candidate skills, asks a model to select a match and generat
 
 ### Learning from failed calls
 
-**[Live DeepSeek benchmark](eval/repair-report.md)** · The baseline repaired 6 of 12 injected faults. Both final runs repaired 12 of 12, including checks on two extra inputs per skill. This result applies to the fixed pure-computation suite. Synthetic text retains character widths, repetition patterns and some separators.
+**[Live DeepSeek business benchmark](eval/business-report.md)** · Of 36 new scenarios, 16 were used for tuning and 20 for acceptance. The baseline passed 4/20. Both final runs passed 17/20 (85%). One promoted version failed an extra check in each run and counted as a miss. The suite uses public business rules and constructed legacy functions. Production reliability remains unmeasured.
+
+[Earlier 12-case experiment](eval/repair-report.md) · [Development cases](scripts/business_cases.py) · [Acceptance cases](scripts/business_holdout.py)
 
 Suppose an addition skill raises an exception on `7, 5`. AutoSkill reproduces the failure on the old version and freezes `12` as the expected result before generating code. A patch returning `99` fails the new test even if its own tests pass. Successful upgrades keep these cases in `skills/<name>/vN/tests.json`.
 
@@ -74,7 +78,7 @@ Suppose an addition skill raises an exception on `7, 5`. AutoSkill reproduces th
 - **Call** attempts synchronous repair when the circuit breaker isolates a skill, by default after three consecutive failures. Rollback to an available stable version takes priority. The original call still reports its failure. The next call uses the repaired version if promotion succeeded.
 - **Expected results** come from matching tests first, otherwise from a separate model request before code generation. The saved source is `existing` or `model`. Model predictions can be wrong. Supply reviewed tests for critical rules. Unresolved expectations or failed checks block promotion. Inspect `repair` events at `/events`.
 
-Set `AUTOSKILL_FAILURE_LEARNING=0` and restart to disable learning. Each skill stores up to five pending examples under `pending_failures` in its local `skill.json`. Only selected runtime exceptions qualify. Network skills, showcase mode, undeclared fields and suspected sensitive fields are excluded. Short strings are replaced with synthetic characters. Small numbers, booleans and short numeric lists can be stored and sent to the configured model unchanged. Filtering cannot identify every private value. Existing call logs are separate. Repairs add latency and may incur model charges.
+Set `AUTOSKILL_FAILURE_LEARNING=0` and restart to disable learning. Each skill stores up to five pending examples under `pending_failures` in its local `skill.json`. Only selected runtime exceptions qualify. Network skills and showcase mode are excluded. Objects and lists support up to four levels of nesting. Undeclared or suspected sensitive fields exclude the entire sample. Synthetic text retains character widths, repetition and some separators. Nested numbers and booleans may be stored and sent to the configured model unchanged. Filtering cannot identify every private value. Existing call logs are separate. Repairs add latency and may incur model charges.
 
 Run `python -m pytest tests/test_failure_learning.py -q` with development dependencies installed. The [offline tests](tests/test_failure_learning.py) execute real skill subprocesses with scripted model replies.
 

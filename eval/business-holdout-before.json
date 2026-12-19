@@ -1,0 +1,228 @@
+{
+  "model": "deepseek-chat",
+  "suite": "holdout",
+  "fixture_sha256": "2e3217746ce37f0da97e0db6ce01ab61fa0353f4a7f2109ae0579470da4d26b1",
+  "passed": 4,
+  "cases": [
+    {
+      "name": "promo_stack",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 0.33,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "cash_change",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "batch_expiry",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "net_returns",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "inventory_value",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "on_time",
+      "status": "pass",
+      "failed": [],
+      "exception": "ZeroDivisionError",
+      "stage": null,
+      "seconds": 4.11,
+      "calls": 2,
+      "prompt_tokens": 1326,
+      "completion_tokens": 261
+    },
+    {
+      "name": "zone_fee",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 0.33,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "shift_hours",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 0.32,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "catalog_slug",
+      "status": "pass",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 3.4,
+      "calls": 2,
+      "prompt_tokens": 1340,
+      "completion_tokens": 309
+    },
+    {
+      "name": "attachment_ext",
+      "status": "pass",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 3.14,
+      "calls": 2,
+      "prompt_tokens": 1297,
+      "completion_tokens": 244
+    },
+    {
+      "name": "ticket_priority",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 0.35,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "warehouse_slots",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "service_window",
+      "status": "pass",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 3.04,
+      "calls": 2,
+      "prompt_tokens": 1303,
+      "completion_tokens": 311
+    },
+    {
+      "name": "packing_boxes",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "ZeroDivisionError",
+      "stage": null,
+      "seconds": 0.33,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "refund_ratio",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "ZeroDivisionError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "contract_term",
+      "status": "not_promoted",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": "ValueError",
+      "seconds": 0.96,
+      "calls": 1,
+      "prompt_tokens": 224,
+      "completion_tokens": 5
+    },
+    {
+      "name": "parcel_mass",
+      "status": "not_promoted",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": "ValueError",
+      "seconds": 1.02,
+      "calls": 1,
+      "prompt_tokens": 228,
+      "completion_tokens": 5
+    },
+    {
+      "name": "regional_sum",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "campaign_ctr",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "ZeroDivisionError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    },
+    {
+      "name": "freight_weight",
+      "status": "not_captured",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 0.34,
+      "calls": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0
+    }
+  ]
+}
