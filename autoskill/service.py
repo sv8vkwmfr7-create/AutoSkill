@@ -500,6 +500,7 @@ class AutoSkillService:
         pending = list(meta.pending_failures)
         version = meta.version
         detail["repair_target"] = meta.name
+        stage = "setup"
         try:
             if not self.settings.failure_learning or self.settings.showcase or meta.egress:
                 raise ValueError("当前模式不允许自动学习")
@@ -508,13 +509,16 @@ class AutoSkillService:
             cases = [c for c in tests if c.get("source") in ("model", "existing")]
             frozen = []
             for failure in pending:
+                stage = "replay"
                 replay = self._execute(meta, failure["input"])
                 if replay.ok or replay.error.partition(":")[0] != failure["error_type"]:
                     raise ValueError("旧版本未复现故障")
+                stage = "expectation"
                 case = failure if "expected" in failure else derive_case(self.llm, meta, failure, tests)
                 frozen.append(case)
                 if not any(values_equal(c["input"], case["input"]) for c in cases):
                     cases.append(case)
+            stage = "freeze"
             self.registry.freeze_cases(meta.name, version, pending, frozen)
             for probe in ratio_probes(meta, pending[0]["input"]):
                 if any(values_equal(c["input"], probe) for c in cases):
@@ -524,9 +528,12 @@ class AutoSkillService:
                     cases.append({"input": probe, "expected": prior.data, "source": "existing",
                                   "error_type": "boundary_check"})
             prompt = f"{meta.description}\n原参数定义：{json_dumps(meta.params_schema)}"
+            stage = "generation"
             gen = self.generator.generate(prompt, target_name=meta.name, regressions=cases, schema=meta.params_schema)
             if not gen.ok:
+                stage = gen.error_kind
                 raise ValueError("候选未通过自测")
+            stage = "promotion"
             result = self._promote_with_shadow(
                 requirement, gen, meta, meta.name, timings, detail, t0,
                 prefill=params, checked_failures=frozen,
@@ -538,7 +545,7 @@ class AutoSkillService:
             result = EnsureResult(ok=False, path="rejected", skill=meta.name, error="失败用例修复未完成",
                                   elapsed_s=self._elapsed(t0, timings), detail=detail)
         self._log_event("repair", skill=meta.name, ok=result.ok, cases=len(pending), version=meta.version,
-                        error_kind=detail.get("repair_error"), rounds=result.rounds)
+                        error_kind=detail.get("repair_error"), stage=None if result.ok else stage, rounds=result.rounds)
         return result
 
     def _check_stable_cases(self, candidate: Path, cases: list, detail: dict) -> str:

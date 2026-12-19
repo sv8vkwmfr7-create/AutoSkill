@@ -33,7 +33,9 @@ Copy-Item .env.example .env
 
 ### 从真实调用失败中学习
 
-**[最新独立实测与逐项结果](eval/transfer-report.md)**　合同期限、包裹重量、广告点击率三个旧故障两轮均通过，每项核对 7 个输入。冻结代码后，另选 30 个公开项目业务场景，用 DeepSeek 实测两轮，同样的 **21/30（70%）** 通过。每轮 1 项未采集，8 项未升级。新旧题目不同，不能直接比较百分比。
+**[最新 DeepSeek 实测](eval/independent-report.md)**　上轮 9 个失败场景在修复后连续两轮全部通过。冻结代码后另选 36 个公开项目业务场景，两轮通过 29 项和 28 项，**28/36（77.8%）两轮都通过**。新组使用改编规则和自建故障函数，未测生产流量。修复事件的 `stage` 字段记录失败阶段。
+
+**[上一轮独立实测](eval/transfer-report.md)**　合同期限、包裹重量、广告点击率三个旧故障两轮均通过，每项核对 7 个输入。冻结代码后，另选 30 个公开项目业务场景，用 DeepSeek 实测两轮，同样的 **21/30（70%）** 通过。每轮 1 项未采集，8 项未升级。新旧题目不同，不能直接比较百分比。
 
 描述中明确声明且在白名单内的数量单位可随样例发送给模型，零值可能保留。旧记录丢失的单位无法自动还原。对明确限定在 0 到 1 的双数值输入，修复时还会用稳定旧版校验两组互换输入，防止丢失已有上限。
 
@@ -72,7 +74,9 @@ AutoSkill retrieves candidate skills, asks a model to select a match and generat
 
 ### Learning from failed calls
 
-**[Latest independent evaluation](eval/transfer-report.md)** · Both runs passed seven checks each for contract duration, parcel weight and capped click-through rate. After freezing the code, we selected 30 new scenarios from public projects. DeepSeek repaired the same **21/30 (70%)** twice. Each run missed one capture and blocked eight upgrades. Different suites preclude a direct comparison with earlier rates.
+**[Latest DeepSeek evaluation](eval/independent-report.md)** · All nine previous misses passed twice after repair. With code frozen, 29 and 28 of 36 new cases passed respectively. **28/36 (77.8%) passed both runs.** The suite adapts public project rules with constructed faulty functions. Production performance remains unmeasured. Repair events now report the failure `stage`.
+
+**[Previous independent evaluation](eval/transfer-report.md)** · Both runs passed seven checks each for contract duration, parcel weight and capped click-through rate. After freezing the code, we selected 30 new scenarios from public projects. DeepSeek repaired the same **21/30 (70%)** twice. Each run missed one capture and blocked eight upgrades. Different suites preclude a direct comparison with earlier rates.
 
 Declared, allowlisted quantity suffixes and zeros can reach the model unchanged. Previously discarded units cannot be recovered from stored samples. For two-number inputs with an explicit 0–1 bound, repairs also check swapped values against the stable version to preserve existing caps.
 

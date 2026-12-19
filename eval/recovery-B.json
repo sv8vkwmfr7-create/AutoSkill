@@ -1,0 +1,107 @@
+{
+  "model": "deepseek-chat",
+  "suite": "recovery",
+  "fixture_sha256": "7c25047af60bf1ba05372878b19a46f524d7e7bc19727ef57a5b909c62714b0b",
+  "passed": 6,
+  "cases": [
+    {
+      "name": "report_grouping",
+      "status": "pass",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 4.28,
+      "calls": 2,
+      "prompt_tokens": 1522,
+      "completion_tokens": 410
+    },
+    {
+      "name": "news_count",
+      "status": "not_promoted",
+      "failed": [],
+      "exception": "IndexError",
+      "stage": "sandbox",
+      "seconds": 5.48,
+      "calls": 3,
+      "prompt_tokens": 2792,
+      "completion_tokens": 678
+    },
+    {
+      "name": "import_day",
+      "status": "pass",
+      "failed": [],
+      "exception": "TypeError",
+      "stage": null,
+      "seconds": 4.49,
+      "calls": 2,
+      "prompt_tokens": 1549,
+      "completion_tokens": 434
+    },
+    {
+      "name": "retention_days",
+      "status": "pass",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 3.99,
+      "calls": 2,
+      "prompt_tokens": 1545,
+      "completion_tokens": 478
+    },
+    {
+      "name": "minor_digits",
+      "status": "pass",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 3.08,
+      "calls": 2,
+      "prompt_tokens": 1528,
+      "completion_tokens": 275
+    },
+    {
+      "name": "temperature_delta",
+      "status": "not_promoted",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": "parse",
+      "seconds": 3.68,
+      "calls": 3,
+      "prompt_tokens": 3006,
+      "completion_tokens": 947
+    },
+    {
+      "name": "meter_total",
+      "status": "pass",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": null,
+      "seconds": 3.71,
+      "calls": 2,
+      "prompt_tokens": 1624,
+      "completion_tokens": 445
+    },
+    {
+      "name": "cli_limit",
+      "status": "pass",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 4.15,
+      "calls": 2,
+      "prompt_tokens": 1557,
+      "completion_tokens": 487
+    },
+    {
+      "name": "job_order",
+      "status": "not_promoted",
+      "failed": [],
+      "exception": "KeyError",
+      "stage": "sandbox",
+      "seconds": 4.5,
+      "calls": 3,
+      "prompt_tokens": 2970,
+      "completion_tokens": 753
+    }
+  ]
+}

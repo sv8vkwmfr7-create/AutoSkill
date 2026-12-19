@@ -132,3 +132,32 @@ def test_ratio_patch_must_preserve_old_cap(tmp_path):
         assert svc.call(meta.name, args(1, 10)).ok
     assert not svc.call(meta.name, args(0, 0)).ok
     assert meta.version == 1 and meta.status == "quarantined"
+
+
+@pytest.mark.parametrize(("description", "value", "expected"), [
+    ("温差单位 F、C、K", "F", "F"),
+    ("电量 Wh 或 kWh", "kWh", "kWh"),
+    ("货币 EUR、JPY", "JPY", "JPY"),
+    ("支持 KiB", "42KiB", "12KiB"),
+    ("ISO 周和天", "P4W", "P1W"),
+])
+def test_declared_domain_tokens(description, value, expected):
+    meta = SkillMeta("convert_data", description, [], {"properties": {"x": {"type": "string"}}})
+    assert failure_case(meta, {"x": value}, "KeyError: test")["input"]["x"] == expected
+
+
+def test_masking_respects_domain_and_size_limits():
+    meta = SkillMeta("convert_data", "记录编号", [], {"properties": {"x": {"type": "string"}}})
+    for value in ("F", "JPY", "kWh", "P4W", "42KiB"):
+        assert failure_case(meta, {"x": value}, "KeyError: test")["input"]["x"] != value
+    meta.description = "日期 YYYYMMDD"
+    from datetime import date
+    for value in ("20120423", "20241231", "20200229"):
+        result = failure_case(meta, {"x": value}, "TypeError: test")["input"]["x"]
+        assert result != value and len(result) == 8 and date.fromisoformat(result)
+    meta.params_schema["properties"]["x"] = {"type": "number"}
+    assert failure_case(meta, {"x": 9876543.25}, "ValueError: test") is None
+    meta.description = "按千位分组，保留小数"
+    fake = failure_case(meta, {"x": 9876543.25}, "ValueError: test")["input"]["x"]
+    assert 1000 < fake < 1000000 and not fake.is_integer()
+    assert failure_case(meta, {"x": float("inf")}, "ValueError: test") is None

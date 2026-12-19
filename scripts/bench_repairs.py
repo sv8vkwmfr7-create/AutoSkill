@@ -104,7 +104,7 @@ def run(config, case, *, preflight=False):
                     failed.append(label)
             status = "wrong_result" if failed else "pass"
         row = dict(name=name, status=status, failed=failed, exception=kind,
-                   stage=events[-1].get("error_kind") if events else None,
+                   stage=(events[-1].get("stage") or events[-1].get("error_kind")) if events else None,
                    seconds=round(time.monotonic()-start, 2),
                    **svc.llm.snapshot_usage())
         print(json.dumps(row), flush=True)
@@ -114,7 +114,8 @@ def run(config, case, *, preflight=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", required=True, action="store_true")
-    parser.add_argument("--suite", choices=["original", "dev", "holdout", "regression", "transfer"], default="original")
+    parser.add_argument("--suite", choices=["original", "dev", "holdout", "regression", "transfer",
+                                            "recovery", "independent"], default="original")
     parser.add_argument("--env", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     opt = parser.parse_args()
@@ -148,6 +149,14 @@ if __name__ == "__main__":
     elif opt.suite == "transfer":
         from business_transfer import TRANSFER
         cases = TRANSFER
+    elif opt.suite == "recovery":
+        from business_transfer import TRANSFER
+        previous = Path(__file__).resolve().parents[1] / "eval" / "transfer-A.json"
+        misses = {r["name"] for r in json.loads(previous.read_text())["cases"] if r["status"] != "pass"}
+        cases = [case for case in TRANSFER if case[0] in misses]
+    elif opt.suite == "independent":
+        from business_independent import INDEPENDENT
+        cases = INDEPENDENT
     digest = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(lambda case: run(config, case), cases))

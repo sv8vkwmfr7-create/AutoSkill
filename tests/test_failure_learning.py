@@ -61,10 +61,20 @@ def test_recall_failure_repairs_same_skill_with_exact_params(tmp_path):
 def test_uncertain_answer_keeps_failure_pending(tmp_path):
     svc = broken(tmp_path, [{"unknown": True}], breaker_threshold=1)
     assert not svc.call(NAME, ARGS).ok
+    assert [e["stage"] for e in svc.events() if e["kind"] == "repair"] == ["expectation"]
     assert len(svc.llm.calls) == 1
     meta = svc.registry.get(NAME)
     assert meta.version == 1 and meta.status == "quarantined"
     assert len(meta.pending_failures) == 1
+
+
+def test_compact_repair_keeps_original_schema(tmp_path):
+    reply = {k: ADD_SKILL[k] for k in ("description", "impl_code", "tests")}
+    svc = broken(tmp_path, [ORACLE, reply], breaker_threshold=1)
+    assert not svc.call(NAME, ARGS).ok
+    assert svc.registry.get(NAME).version == 2
+    assert svc.registry.get(NAME).params_schema == ADD_SKILL["params"]
+    assert svc.call(NAME, ARGS).output == ORACLE["expected"]
 
 
 def test_private_fields_are_not_collected(tmp_path):

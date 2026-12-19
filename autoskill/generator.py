@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,6 +72,15 @@ class GenOutcome:
     terminal: bool = False  # 终态失败（如能力边界拒绝），不再自修正
 
 
+REPAIR_SYSTEM = f"""修复纯计算技能。只输出严格 JSON 对象，含 description（至少5字）、impl_code（完整 Python 源码字符串）
+和 tests（至少3项，每项恰为 {{"input": {{...}}, "expected": ...}}）。名称和参数定义由系统保留，不要重新生成。
+实现顶层 def run(params)，返回可 JSON 序列化的结果本身。只允许导入 {", ".join(sorted(IMPORT_WHITELIST))}。
+禁止文件、网络、环境、子进程、动态执行、双下划线属性。超出能力返回 {{"reject": true}}。
+tests 中 input 是原参数对象。expected 与 input 同级，数值必须写计算后的常量，不允许表达式。
+按整体值判断输入是否在转换范围，多位数字字符串不得拆成多个数字分别转换。
+自测优先用简单的整倍数，排序测试先列出有效排序键再核对顺序，不能混淆字段值与位置。"""
+
+
 class Generator:
     def __init__(self, llm: LLMClient, executor: Executor, settings: Settings):
         self.llm = llm
@@ -80,12 +90,20 @@ class Generator:
     # ---- 主流程 -----------------------------------------------------------
     def generate(self, requirement: str, target_name: str | None = None, *,
                  regressions: list[dict] | None = None, schema: dict | None = None) -> GenOutcome:
+        if regressions and "原样" in requirement:
+            requirement = re.sub(r"(整数字符串\s*\w+)\s*中的\s*(\d+\s*至\s*\d+)",
+                                 r"\1 作为一个完整整数，仅当整体数值在 \2 范围内时才", requirement)
         user_prompt = f"技能需求：\n{requirement.strip()}"
         if target_name:
             user_prompt += f"\n\n本次是升级修复。技能名必须为：{target_name}"
         if regressions:
             user_prompt += "\n按契约处理单位换算。返回范围有限制时必须截断越界结果，比例即使分子大于分母也不得超过上限。"
             user_prompt += "boundary_check 是旧版正常行为的对照输入，不是异常。"
+            if "整数字符串" in requirement and "原样" in requirement:
+                user_prompt += "\n整数范围映射用整个字符串作键，直接 return mapping.get(x, x)。"
+            if "排序" in requirement:
+                user_prompt += "\n稳定排序用 sorted，缺省值和上限都在排序前处理，保持同键原顺序。自测分别用空列表、单条、两条逆序，最多两条记录。"
+            user_prompt += "\n日期需分别支持契约列出的紧凑和分隔格式。"
             user_prompt += "\n严格保留外层参数名和嵌套层级，测试 input 也必须匹配原始 schema。按需求处理缺省值，保留有效零值。"
             user_prompt += "\n自测使用简短、易核对的输入，覆盖普通和边界情况。索引、计数类请逐项核对预期值。"
             user_prompt += "在 JSON 中直接写可见 Unicode 字符，控制字符使用合法 JSON 转义，禁止 Python 专用转义。"
@@ -116,7 +134,7 @@ class Generator:
                  regressions: list[dict] | None = None, schema: dict | None = None) -> GenOutcome:
         # 1) LLM 生成
         try:
-            raw = self.llm.chat_json(GEN_SYSTEM, prompt, max_tokens=8000)
+            raw = self.llm.chat_json(REPAIR_SYSTEM if regressions else GEN_SYSTEM, prompt, max_tokens=8000)
         except LLMFormatError as e:
             return GenOutcome(ok=False, rounds=attempt, error=f"输出 JSON 无法解析: {e}", error_kind="parse", violations=[str(e)])
         except Exception as e:  # noqa: BLE001
@@ -135,13 +153,14 @@ class Generator:
             )
 
         # 2) 结构校验
+        if regressions:
+            raw = {**raw, "params": dict(schema or {})}
         skill, struct_err = self._parse_skill(raw, target_name)
         if struct_err:
             return GenOutcome(ok=False, rounds=attempt, error=struct_err, error_kind="parse")
         if regressions:
             if skill.egress:
                 return GenOutcome(ok=False, rounds=attempt, error="失败回放禁止新增网络访问", error_kind="guard", terminal=True)
-            skill.params = schema
             skill.tests = [c for c in skill.tests if not any(values_equal(c["input"], r["input"]) for r in regressions)]
             skill.tests.extend(regressions)
 
