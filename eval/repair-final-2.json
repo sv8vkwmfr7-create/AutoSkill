@@ -1,0 +1,114 @@
+{
+  "model": "deepseek-chat",
+  "passed": 12,
+  "cases": [
+    {
+      "name": "safe_div",
+      "status": "pass",
+      "failed": [],
+      "seconds": 4.96,
+      "calls": 2,
+      "prompt_tokens": 1316,
+      "completion_tokens": 235
+    },
+    {
+      "name": "list_mean",
+      "status": "pass",
+      "failed": [],
+      "seconds": 4.47,
+      "calls": 2,
+      "prompt_tokens": 1289,
+      "completion_tokens": 281
+    },
+    {
+      "name": "second_max",
+      "status": "pass",
+      "failed": [],
+      "seconds": 4.45,
+      "calls": 2,
+      "prompt_tokens": 1304,
+      "completion_tokens": 220
+    },
+    {
+      "name": "rotate_list",
+      "status": "pass",
+      "failed": [],
+      "seconds": 3.39,
+      "calls": 2,
+      "prompt_tokens": 1368,
+      "completion_tokens": 332
+    },
+    {
+      "name": "run_lengths",
+      "status": "pass",
+      "failed": [],
+      "seconds": 3.4,
+      "calls": 2,
+      "prompt_tokens": 1345,
+      "completion_tokens": 356
+    },
+    {
+      "name": "floor_tens",
+      "status": "pass",
+      "failed": [],
+      "seconds": 4.36,
+      "calls": 2,
+      "prompt_tokens": 1283,
+      "completion_tokens": 217
+    },
+    {
+      "name": "utf8_size",
+      "status": "pass",
+      "failed": [],
+      "seconds": 4.06,
+      "calls": 2,
+      "prompt_tokens": 1300,
+      "completion_tokens": 199
+    },
+    {
+      "name": "emoji_count",
+      "status": "pass",
+      "failed": [],
+      "seconds": 4.02,
+      "calls": 2,
+      "prompt_tokens": 1303,
+      "completion_tokens": 211
+    },
+    {
+      "name": "split_lines",
+      "status": "pass",
+      "failed": [],
+      "seconds": 3.76,
+      "calls": 2,
+      "prompt_tokens": 1292,
+      "completion_tokens": 253
+    },
+    {
+      "name": "count_tabs",
+      "status": "pass",
+      "failed": [],
+      "seconds": 3.6,
+      "calls": 2,
+      "prompt_tokens": 1276,
+      "completion_tokens": 201
+    },
+    {
+      "name": "leap_year",
+      "status": "pass",
+      "failed": [],
+      "seconds": 4.73,
+      "calls": 2,
+      "prompt_tokens": 1287,
+      "completion_tokens": 253
+    },
+    {
+      "name": "first_unique",
+      "status": "pass",
+      "failed": [],
+      "seconds": 3.68,
+      "calls": 2,
+      "prompt_tokens": 1291,
+      "completion_tokens": 208
+    }
+  ]
+}

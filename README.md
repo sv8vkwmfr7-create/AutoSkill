@@ -33,6 +33,8 @@ Copy-Item .env.example .env
 
 ### 从真实调用失败中学习
 
+**[DeepSeek 实测报告](eval/repair-report.md)**　12 个合成故障中，基线修复 6 个，优化后连续两轮各修复 12 个。每项都要通过原故障、旧用例和两个额外输入。该结果只覆盖这组纯计算技能。合成文本仍保留字符宽度、重复关系和部分分隔符。
+
 例如，加法技能在输入 `7, 5` 时抛出异常。AutoSkill 先用旧版本复现，再把预期结果 `12` 固定为回归测试。即使候选代码通过了自己的测试，返回 `99` 也会触发重试。通过验证后，用例会随新版本写入 `skills/<name>/vN/tests.json`，后续升级继续回放。
 
 | 入口 | 何时修复 | 调用方看到什么 |
@@ -63,6 +65,8 @@ Copy-Item .env.example .env
 AutoSkill retrieves candidate skills, asks a model to select a match and generates a function when needed. New candidates pass static checks and self-tests before registration. Repeated failures isolate a skill and trigger a repair path with shadow testing.
 
 ### Learning from failed calls
+
+**[Live DeepSeek benchmark](eval/repair-report.md)** · The baseline repaired 6 of 12 injected faults. Both final runs repaired 12 of 12, including checks on two extra inputs per skill. This result applies to the fixed pure-computation suite. Synthetic text retains character widths, repetition patterns and some separators.
 
 Suppose an addition skill raises an exception on `7, 5`. AutoSkill reproduces the failure on the old version and freezes `12` as the expected result before generating code. A patch returning `99` fails the new test even if its own tests pass. Successful upgrades keep these cases in `skills/<name>/vN/tests.json`.
 

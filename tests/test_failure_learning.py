@@ -4,6 +4,9 @@ import json
 
 import pytest
 
+from autoskill.learning import derive_case, failure_case
+from autoskill.schemas import SkillMeta
+
 from autoskill.vectorstore import VecHit
 
 from .conftest import ADD_SKILL, FakeLLM, FakeStore, make_service
@@ -171,7 +174,9 @@ def test_only_synthetic_text_reaches_model_and_saved_case(tmp_path):
                           "def run(params):\n    raise ValueError(params['text'])\n", [])
     svc.call("text_length", {"text": "Alice"})
     saved = (svc.registry.skill_dir("text_length") / "v2/tests.json").read_text(encoding="utf-8")
-    assert "Xxxxx" in saved and "Alice" not in saved
+    assert "Alice" not in saved
+    synthetic = next(c["input"]["text"] for c in json.loads(saved) if c.get("source") == "model")
+    assert len(synthetic) == 5 and synthetic[0].isupper() and synthetic[1:].islower()
     assert "Alice" not in str(model.calls)
     assert svc.call("text_length", {"text": "Alice"}).output == 5
 
@@ -182,3 +187,37 @@ def test_distinct_failures_are_bounded_and_deduplicated(tmp_path):
         svc.call(NAME, {"a": 7, "b": b})
     pending = svc.registry.get(NAME).pending_failures
     assert [c["input"]["b"] for c in pending] == [1, 2, 3, 4, 5]
+
+
+def test_synthetic_text_preserves_structure_without_copying_content():
+    meta = SkillMeta("text_demo", "文本处理", [], {"properties": {"text": {"type": "string"}}})
+    raw = "Anna\r\n广场\té🎵9000"
+    case = failure_case(meta, {"text": raw}, "ValueError: private")
+    masked = case["input"]["text"]
+    assert masked != raw and "Anna" not in masked and "广场" not in masked
+    assert [len(c.encode()) for c in masked] == [len(c.encode()) for c in raw]
+    assert masked[1] == masked[2] != masked[3]
+    assert masked[4:6] == "\r\n" and masked[8] == "\t"
+    assert masked[-4:].isdigit() and int(masked[-4:]) > 0 and masked.endswith("000")
+    assert case == failure_case(meta, {"text": raw}, "ValueError: different")
+
+
+def test_oracle_gets_character_widths_for_synthetic_text_only():
+    meta = SkillMeta("text_demo", "返回编码长度", [], {"properties": {"text": {"type": "string"}}})
+    model = FakeLLM([{"expected": 10}])
+    case = failure_case(meta, {"text": "Aé雪🪐"}, "ValueError: private")
+    assert derive_case(model, meta, case, [])["expected"] == 10
+    payload = json.loads(model.calls[0]["user"])
+    assert payload["utf8_bytes_per_character"] == {"text": [1, 2, 3, 4]}
+    assert payload["input"] == case["input"]
+    assert "Aé雪🪐" not in str(payload)
+    assert "expected" not in payload
+
+
+@pytest.mark.parametrize("text", ["123400", "xxy", "XYZ", "一丁", "😀"])
+def test_canonical_text_is_remapped_if_it_matches_input(text):
+    meta = SkillMeta("text_demo", "文本处理", [], {"properties": {"text": {"type": "string"}}})
+    sample = failure_case(meta, {"text": text}, "ValueError: failed")["input"]["text"]
+    assert sample != text
+    assert len(sample.encode()) == len(text.encode())
+    assert len(set(sample)) == len(set(text))

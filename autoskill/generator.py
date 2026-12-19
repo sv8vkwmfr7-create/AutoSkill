@@ -84,6 +84,8 @@ class Generator:
         if target_name:
             user_prompt += f"\n\n本次是升级修复。技能名必须为：{target_name}"
         if regressions:
+            user_prompt += "\n自测使用简短、易核对的输入，覆盖普通和边界情况。索引、计数类请逐项核对预期值。"
+            user_prompt += "在 JSON 中直接写可见 Unicode 字符，控制字符使用合法 JSON 转义，禁止 Python 专用转义。"
             user_prompt += "\n保持原入参定义，禁止联网。修复通用逻辑，禁止硬编码样例。必须通过以下回归用例：\n"
             user_prompt += json.dumps(regressions, ensure_ascii=False)
 
