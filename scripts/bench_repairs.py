@@ -97,7 +97,8 @@ def run(config, case, *, preflight=False):
         status = "not_captured" if not events else "not_promoted"
         failed = []
         if promoted:
-            for label, (x, expected) in zip(("trigger", "known", "hidden1", "hidden2"), (trigger, known, *hidden)):
+            labels = ["trigger", "known"] + [f"hidden{i+1}" for i in range(len(hidden))]
+            for label, (x, expected) in zip(labels, (trigger, known, *hidden)):
                 out = svc.executor.execute(svc.registry.skill_dir(name), wrap(x), timeout_s=config.exec_timeout_s)
                 if not out.ok or not values_equal(out.data, expected):
                     failed.append(label)
@@ -113,7 +114,7 @@ def run(config, case, *, preflight=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", required=True, action="store_true")
-    parser.add_argument("--suite", choices=["original", "dev", "holdout"], default="original")
+    parser.add_argument("--suite", choices=["original", "dev", "holdout", "regression", "transfer"], default="original")
     parser.add_argument("--env", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     opt = parser.parse_args()
@@ -135,6 +136,18 @@ if __name__ == "__main__":
     elif opt.suite == "holdout":
         from business_holdout import HOLDOUT
         cases = HOLDOUT
+    elif opt.suite == "regression":
+        from business_holdout import HOLDOUT
+        extra = {
+            "contract_term": [("17Y", 204), ("0M", 0), ("36", 36)],
+            "parcel_mass": [("0.007kg", 7), ("2300g", 2300), ("3.125kg", 3125)],
+            "campaign_ctr": [({"impressions": 7, "clicks": 20}, 1), ({"impressions": 0, "clicks": 9}, 0),
+                             ({"impressions": 8, "clicks": 5}, 0.625)],
+        }
+        cases = [(*case, *extra[case[0]]) for case in HOLDOUT if case[0] in extra]
+    elif opt.suite == "transfer":
+        from business_transfer import TRANSFER
+        cases = TRANSFER
     digest = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(lambda case: run(config, case), cases))

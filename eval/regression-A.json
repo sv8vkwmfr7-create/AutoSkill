@@ -1,0 +1,41 @@
+{
+  "model": "deepseek-chat",
+  "suite": "regression",
+  "fixture_sha256": "08d9748ebc4a13471e521d9fc1687bc58316ff7258d4d841e916772f666cf0ae",
+  "passed": 3,
+  "cases": [
+    {
+      "name": "contract_term",
+      "status": "pass",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 3.99,
+      "calls": 2,
+      "prompt_tokens": 1448,
+      "completion_tokens": 304
+    },
+    {
+      "name": "parcel_mass",
+      "status": "pass",
+      "failed": [],
+      "exception": "ValueError",
+      "stage": null,
+      "seconds": 4.34,
+      "calls": 2,
+      "prompt_tokens": 1458,
+      "completion_tokens": 409
+    },
+    {
+      "name": "campaign_ctr",
+      "status": "pass",
+      "failed": [],
+      "exception": "ZeroDivisionError",
+      "stage": null,
+      "seconds": 4.49,
+      "calls": 2,
+      "prompt_tokens": 1571,
+      "completion_tokens": 365
+    }
+  ]
+}

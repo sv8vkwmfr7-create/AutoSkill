@@ -33,6 +33,10 @@ Copy-Item .env.example .env
 
 ### 从真实调用失败中学习
 
+**[最新独立实测与逐项结果](eval/transfer-report.md)**　合同期限、包裹重量、广告点击率三个旧故障两轮均通过，每项核对 7 个输入。冻结代码后，另选 30 个公开项目业务场景，用 DeepSeek 实测两轮，同样的 **21/30（70%）** 通过。每轮 1 项未采集，8 项未升级。新旧题目不同，不能直接比较百分比。
+
+描述中明确声明且在白名单内的数量单位可随样例发送给模型，零值可能保留。旧记录丢失的单位无法自动还原。对明确限定在 0 到 1 的双数值输入，修复时还会用稳定旧版校验两组互换输入，防止丢失已有上限。
+
 **[DeepSeek 业务场景评测](eval/business-report.md)**　36 个新场景中，16 个用于调优，另 20 个用于独立验收。验收组基线通过 4/20，优化后两轮均通过 17/20（85%）。每轮有一个版本虽已替换，却在额外检查中算错，已计为失败。场景来自公开业务规则和自建故障实现，尚未测量生产流量中的成功率。
 
 [早期 12 项合成故障实验](eval/repair-report.md) · [业务用例](scripts/business_cases.py) · [验收用例](scripts/business_holdout.py)
@@ -67,6 +71,10 @@ Copy-Item .env.example .env
 AutoSkill retrieves candidate skills, asks a model to select a match and generates a function when needed. New candidates pass static checks and self-tests before registration. Repeated failures isolate a skill and trigger a repair path with shadow testing.
 
 ### Learning from failed calls
+
+**[Latest independent evaluation](eval/transfer-report.md)** · Both runs passed seven checks each for contract duration, parcel weight and capped click-through rate. After freezing the code, we selected 30 new scenarios from public projects. DeepSeek repaired the same **21/30 (70%)** twice. Each run missed one capture and blocked eight upgrades. Different suites preclude a direct comparison with earlier rates.
+
+Declared, allowlisted quantity suffixes and zeros can reach the model unchanged. Previously discarded units cannot be recovered from stored samples. For two-number inputs with an explicit 0–1 bound, repairs also check swapped values against the stable version to preserve existing caps.
 
 **[Live DeepSeek business benchmark](eval/business-report.md)** · Of 36 new scenarios, 16 were used for tuning and 20 for acceptance. The baseline passed 4/20. Both final runs passed 17/20 (85%). One promoted version failed an extra check in each run and counted as a miss. The suite uses public business rules and constructed legacy functions. Production reliability remains unmeasured.
 

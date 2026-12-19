@@ -84,6 +84,8 @@ class Generator:
         if target_name:
             user_prompt += f"\n\n本次是升级修复。技能名必须为：{target_name}"
         if regressions:
+            user_prompt += "\n按契约处理单位换算。返回范围有限制时必须截断越界结果，比例即使分子大于分母也不得超过上限。"
+            user_prompt += "boundary_check 是旧版正常行为的对照输入，不是异常。"
             user_prompt += "\n严格保留外层参数名和嵌套层级，测试 input 也必须匹配原始 schema。按需求处理缺省值，保留有效零值。"
             user_prompt += "\n自测使用简短、易核对的输入，覆盖普通和边界情况。索引、计数类请逐项核对预期值。"
             user_prompt += "在 JSON 中直接写可见 Unicode 字符，控制字符使用合法 JSON 转义，禁止 Python 专用转义。"

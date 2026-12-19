@@ -56,7 +56,10 @@ def _synthetic_text(text: str, offset: int = 0) -> str:
     return result
 
 
-def _sample_input(params: dict, schema: dict) -> dict:
+_QUANTITY = re.compile(r"([+-]?[0-9]+(?:\.[0-9]+)?\s*)(Y|M|kg|g|mg|km|m|cm|mm|L|mL|h|min|s|ms|GB|MB|KB|%)")
+
+
+def _sample_input(params: dict, schema: dict, description: str) -> dict:
     """只遍历声明过的字段。一个样例内保留不同文本之间的相等关系。"""
     aliases = {}
     remaining = 128
@@ -76,8 +79,12 @@ def _sample_input(params: dict, schema: dict) -> dict:
         if isinstance(value, str) and len(value) <= 64:
             if value in aliases:
                 return aliases[value]
+            number, suffix = value, ""
+            match = _QUANTITY.fullmatch(value)
+            if match and re.search(rf"(?<![a-zA-Z]){match[2]}(?![a-zA-Z])", description):
+                number, suffix = match.groups()
             for offset in range(len(aliases) + 2):
-                masked = _synthetic_text(value, offset)
+                masked = _synthetic_text(number, offset) + suffix
                 if masked not in aliases.values() and (not offset or masked != value):
                     aliases[value] = masked
                     return masked
@@ -94,7 +101,7 @@ def failure_case(meta, params: dict, error: str) -> dict | None:
     if meta.egress or kind not in _ERRORS or not isinstance(params, dict):
         return None
     try:
-        sample = _sample_input(params, meta.params_schema)
+        sample = _sample_input(params, meta.params_schema, meta.description)
         if len(json.dumps(sample, ensure_ascii=False).encode("utf-8")) > 2048:
             return None
     except ValueError:
@@ -102,6 +109,22 @@ def failure_case(meta, params: dict, error: str) -> dict | None:
     if not validate_params(sample, meta.params_schema)[0]:
         return None
     return {"input": sample, "error_type": kind}
+
+
+def ratio_probes(meta, params: dict):
+    """为明确限定在 [0, 1] 的双数值比率生成一对互换输入，不暴露实际字段值。"""
+    if meta.stable_version != meta.version or not re.search(r"0\s*(?:到|至|~|,|，|-)\s*1(?!\d)", meta.description):
+        return
+    nested = len(params) == 1 and isinstance(next(iter(params.values())), dict)
+    fields = next(iter(params.values())) if nested else params
+    if len(fields) != 2 or not all(type(v) in (int, float) for v in fields.values()):
+        return
+    for pair in ((1, 4), (4, 1)):
+        probe = dict(zip(fields, pair))
+        if nested:
+            probe = {next(iter(params)): probe}
+        if validate_params(probe, meta.params_schema)[0]:
+            yield probe
 
 
 def derive_case(llm, meta, failure: dict, tests: list[dict]) -> dict:

@@ -94,3 +94,41 @@ def test_model_prediction_is_blind_to_patch_generator_even_on_retry(tmp_path):
         assert "ValueError" in call["user"]
     assert meta.pending_failures[0]["expected"] == {"sum": 895321}
     assert meta.version == 1 and meta.status == "quarantined"
+
+
+@pytest.mark.parametrize(("text", "unit"), [("2Y", "Y"), ("18M", "M"), ("1.5kg", "kg"), ("301g", "g")])
+def test_declared_unit_survives_masking(text, unit):
+    meta = SkillMeta("normalize_input", "支持 M、Y、kg 和 g 单位", [], {"properties": {"x": {"type": "string"}}})
+    masked = failure_case(meta, {"x": text}, "ValueError: invalid")["input"]["x"]
+    assert masked != text and masked.endswith(unit)
+    assert float(masked[:-len(unit)]) > 0
+
+
+def test_arbitrary_suffix_and_undeclared_units_are_not_copied():
+    meta = SkillMeta("record_code", "记录编号 只支持 kg", [], {"properties": {"x": {"type": "string"}}})
+    for text in ("58Y", "42ACME", "raw42kg", "8g"):
+        masked = failure_case(meta, {"x": text}, "ValueError: invalid")["input"]["x"]
+        assert not masked.endswith(("Y", "ACME", "kg", "g"))
+
+
+def test_ratio_patch_must_preserve_old_cap(tmp_path):
+    schema = {"type": "object", "properties": {"x": {"type": "object", "properties": {
+        "seen": {"type": "integer"}, "opened": {"type": "integer"},
+    }}}}
+    title = "返回打开率（0到1之间），分母为零时返回0"
+    def args(n, d):
+        return {"x": {"opened": n, "seen": d}}
+    candidate = {
+        "name": "open_rate", "description": title, "params": schema, "tags": [],
+        "impl_code": "def run(params):\n    x = params['x']\n    return x['opened']/x['seen'] if x['seen'] else 0\n",
+        "tests": [{"input": args(i, 10), "expected": i/10} for i in (0, 1, 2)],
+    }
+    model = FakeLLM([{"expected": 0}, candidate])
+    svc = make_service(tmp_path, llm=model, breaker_threshold=1, max_repair_rounds=0)
+    meta = svc.registry.register("open_rate", title, [], schema,
+                                 "def run(params):\n    x=params['x']\n    return min(1,x['opened']/x['seen'])\n",
+                                 [{"input": args(1, 10), "expected": 0.1}])
+    for _ in range(2):
+        assert svc.call(meta.name, args(1, 10)).ok
+    assert not svc.call(meta.name, args(0, 0)).ok
+    assert meta.version == 1 and meta.status == "quarantined"

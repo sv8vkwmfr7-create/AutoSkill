@@ -29,7 +29,7 @@ from .config import Settings
 from .embeddings import make_embedder
 from .executor import Executor, make_executor
 from .generator import Generator
-from .learning import derive_case, failure_case, read_cases
+from .learning import derive_case, failure_case, ratio_probes, read_cases
 from .llm import LLMClient
 from .metrics import Metrics
 from .registry import SkillRegistry
@@ -516,6 +516,13 @@ class AutoSkillService:
                 if not any(values_equal(c["input"], case["input"]) for c in cases):
                     cases.append(case)
             self.registry.freeze_cases(meta.name, version, pending, frozen)
+            for probe in ratio_probes(meta, pending[0]["input"]):
+                if any(values_equal(c["input"], probe) for c in cases):
+                    continue
+                prior = self._execute(meta, probe)
+                if prior.ok and type(prior.data) in (int, float) and 0 <= prior.data <= 1:
+                    cases.append({"input": probe, "expected": prior.data, "source": "existing",
+                                  "error_type": "boundary_check"})
             prompt = f"{meta.description}\n原参数定义：{json_dumps(meta.params_schema)}"
             gen = self.generator.generate(prompt, target_name=meta.name, regressions=cases, schema=meta.params_schema)
             if not gen.ok:
