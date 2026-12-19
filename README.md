@@ -1,56 +1,59 @@
-# AutoSkill：面向 Agent 的自进化技能生成与热加载系统
+# AutoSkill
 
-[![CI](https://github.com/sv8vkwmfr7-create/AutoSkill/actions/workflows/ci.yml/badge.svg)](https://github.com/sv8vkwmfr7-create/AutoSkill/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[简体中文](#中文) · [English](#english)
 
-> 普通 Agent 调用工具；AutoSkill 的 Agent **生产工具**。
+## 中文
 
-> 🌐 **在线作品集**：<https://sv8vkwmfr7-create.github.io/AutoSkill/>（四指标实测卡片 · 评测报告 · 演示动画，CI 自动更新）
+**让 Agent 复用已有工具，并为新需求生成可测试的 Python 函数。**　Python 3.12+ · [版本 1.1.0](pyproject.toml) · [MIT](LICENSE)
 
-<p align="center"><img src="docs/assets/demo.gif" alt="熔断自修复演示" width="640"></p>
+[演示](docs/DEMO.md) · [架构](docs/ARCHITECTURE.md) · [评测报告](eval/report.md) · [在线作品集](https://sv8vkwmfr7-create.github.io/AutoSkill/)
 
-<p align="center"><sub>熔断 → 自修复 → 影子验证 → 热替换：技能连续失败自动隔离，同类需求触发 v2 修复，全程无人工干预</sub></p>
-> 遇到技能池没有覆盖的需求时，系统自动生成工具函数，经静态安全校验与沙箱自测后入库热加载——无需重启服务，Agent 下一轮对话即可使用新技能。
+例如，让 Agent 计算字符串的 UTF-8 字节数。AutoSkill 先查找相近技能，找不到合适的函数时再生成候选。候选通过静态检查与自测后加入注册表，下一次请求就能复用。
 
-```
-用户需求 ──► 向量召回 top-3 ──► LLM 终审裁决 ──命中──► 参数校验 ──► 沙箱执行 ──► 返回
-                                  │ 未命中
-                                  ▼
-              LLM 生成代码 ──► 语法/契约/AST 白名单/沙箱自测（≤3 轮自修正）
-                                  │ 通过
-                                  ▼
-              入库向量技能池 + 注册表热加载（同名自动升级 v2）──► 执行 ──► 返回
-```
+![技能隔离、修复与热替换 / Skill isolation, repair and hot reload](docs/assets/demo.gif)
 
-## 核心特性
+### 第一次运行
 
-- **全链路闭环**：需求 → 生成 → 静态校验 → 沙箱自测 → 入库 → 热加载 → 调用，全程无人干预，实测端到端 6~15s（生成均值 8.8s，deepseek-chat）
-- **召回复用**：向量 top-3 召回 + LLM 终审裁决（拒绝硬凑，宁缺毋错），同义改述实测均值 ~2.7s 复用；**多语言 embedding 支持英文需求召回中文技能**（实测 5/5）
-- **熔断自修复**：技能连续失败 3 次自动隔离（路由排除），同类需求自动触发同名 v2 升级，校验通过热替换
-- **动态 Agent**：function-calling 工具列表每次请求从注册表动态注入，技能池即能力边界
-- **五层安全纵深**：① AST import 白名单（23 个纯计算模块）+ builtin 黑名单 + 别名/dunder 封禁 → ② 技能命名空间内移除 eval/exec/open/getattr（受限内建）→ ③ PEP 578 运行时审计沙箱（默认拒绝文件写入/网络/子进程/越界读取）→ ④ 内存看门狗（256MB 进程树聚合）+ Job Object + 超时杀树 → ⑤ DockerExecutor 容器隔离（已实装，`AUTOSKILL_EXECUTOR=docker` 一键切换）
+在新克隆的仓库根目录打开 PowerShell。已有 `.env` 时跳过复制。
 
-## 快速开始（约 5 分钟）
-
-```bash
-# 1) 环境（Windows / Python 3.12+）
+```powershell
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-
-# 2) 配置：复制模板并填入你的 LLM API Key
-copy .env.example .env    # 编辑 .env 填 AUTOSKILL_LLM_API_KEY
-
-# 3) 跑通第一条链路：技能池没有它 → 自动生成 → 入库 → 调用
-python -m autoskill ensure "生成一个技能：计算字符串的 UTF-8 编码字节数"
-#   → {"ok": true, "path": "generated", "skill": "utf8_byte_count", ...}
-
-# 4) 换个说法再问 → 直接召回复用，不触发生成
-python -m autoskill ensure "hello 这个词占多少个字节？"
-
-# 5) 看技能注册表
-python -m autoskill skills
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
 ```
+
+在 `.env` 配置 `AUTOSKILL_LLM_API_KEY`、模型和服务地址。模型调用可能产生费用。本地执行器仅供开发，请在隔离环境中试用生成的代码。
+
+```powershell
+.\.venv\Scripts\python.exe -m autoskill ensure "Count the UTF-8 bytes in the string 'hello'"
+.\.venv\Scripts\python.exe -m autoskill skills
+```
+
+查看返回的 `path` 与技能列表，再换个问法测试复用。仓库中的 [2026-11-19 评测](eval/report.md) 记录了 15/15 次池内路由正确、14/15 次新技能生成通过校验。样本与运行环境见报告。
+
+## English
+
+**Reuse an existing tool or generate a tested Python function for a new request.** Python 3.12+ · [MIT](LICENSE)
+
+AutoSkill retrieves candidate skills, asks a model to select a match and generates a function when needed. New candidates pass static checks and self-tests before registration. Repeated failures isolate a skill and trigger a repair path with shadow testing.
+
+### Try it on Windows
+
+Run the first PowerShell block above in a fresh checkout. Skip the copy step if you have a local `.env`. Set `AUTOSKILL_LLM_API_KEY`, `AUTOSKILL_LLM_BASE_URL` and `AUTOSKILL_LLM_MODEL`. Model calls may incur charges. Run the second block, inspect `path` and rephrase the request to check reuse.
+
+Use the local executor for development only. Review the [deployment guide](docs/DEPLOY.md) before running generated code. Docker execution is selectable with `AUTOSKILL_EXECUTOR=docker`.
+
+| Command after `python -m autoskill` | Purpose |
+| --- | --- |
+| `ensure` | Find or generate a skill and run it |
+| `skills` / `call` | Inspect the registry or invoke a named skill |
+| `agent` / `serve` | Run a conversation turn or start the API |
+| `selfcheck` / `eval` | Check the pipeline or run the frozen evaluation |
+| `rebuild` | Reconcile the registry and vector index |
+
+The [November 19 evaluation](eval/report.md) recorded 15/15 correct routing decisions and 14/15 validated generations. These results apply to that run. See the [architecture](docs/ARCHITECTURE.md), [demo](docs/DEMO.md) and [readiness review](docs/PRODUCTION-READINESS.md).
+
+---
 
 ## 命令行
 
@@ -58,7 +61,7 @@ python -m autoskill skills
 |------|------|
 | `python -m autoskill serve --port 8000` | 启动 FastAPI 服务（启动时自动重建注册表） |
 | `python -m autoskill ensure "<需求>"` | 全链路：召回/生成 → 校验 → 入库 → 调用 |
-| `python -m autoskill call <name> --params '{"k":v}'` | 直接调用已注册技能 |
+| `python -m autoskill call <name> --params '{"k":1}'` | 直接调用已注册技能 |
 | `python -m autoskill skills` | 查看技能注册表（版本/状态/熔断计数） |
 | `python -m autoskill agent "<消息>"` | 单轮 Agent 对话（展示工具调用过程） |
 | `python -m autoskill rebuild` | 手动重建注册表 + 向量库对账 |
@@ -70,7 +73,7 @@ HTTP API：`POST /ensure`、`POST /skills/{name}/call`、`GET /skills`、`GET /s
 ## 评测
 
 ```bash
-python -m autoskill eval          # 种子 10 + 池内改述 10 + 池外生成 10 + 注入拒绝 5
+python -m autoskill eval          # 评测集见 eval/evalset.json
 ```
 
 - 判分全部使用 `eval/evalset.json` 中**人工预写的期望值**（冻结），与 LLM 自生成的单测相互独立——这是对"单测同源"问题的制度化防御
@@ -111,6 +114,6 @@ scripts/              执行器对比基准（local vs docker）
 
 ## 已知限制（MVP 边界）
 
-- **local 执行器整体仍是 dev-only 行为隔离**：五层纵深显著提高了绕过成本（静态盲区由受限命名空间兜住、动态绕过由审计钩子兜住、内存炸弹由看门狗终止），但用户态隔离不防御内核级攻击向量；**真正的安全边界是已实装的 DockerExecutor**（`AUTOSKILL_EXECUTOR=docker`，需本机安装 Docker）
+- 本地执行器仅供开发。Docker 模式需安装 Docker 并配置 `AUTOSKILL_EXECUTOR=docker`，仍需审查运行权限和资源限制。
 - HTTP 类技能走 **egress 白名单**：操作员配置 `AUTOSKILL_EGRESS_HOSTS=api.github.com,...`，生成器声明的域名必须是部署白名单子集，运行时四点校验（DNS/连接/发送/URL）只放行白名单域名；未配置 = 全禁网（默认）
 - 不做多租户、前端面板、分布式、技能市场、运行时 pip 装依赖——被问到就答"MVP 边界，扩容方案见文档"
