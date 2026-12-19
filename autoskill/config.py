@@ -80,6 +80,7 @@ class Settings:
     # 生成与熔断
     max_repair_rounds: int = 3
     breaker_threshold: int = 3  # 连续失败次数 -> quarantined
+    failure_learning: bool = True
     rollback_min_successes: int = 2  # 晋升后连续成功达标 -> 记为已验证稳定（自动回退目标）
     # egress 白名单（HTTP 类技能可访问的域名；默认空 = 全禁网，与既有安全模型一致）
     egress_hosts: list[str] = field(default_factory=list)
@@ -123,6 +124,7 @@ class Settings:
             dedup_sim=_env_float("AUTOSKILL_DEDUP_SIM", 0.92),
             max_repair_rounds=_env_int("AUTOSKILL_MAX_REPAIR_ROUNDS", 3),
             breaker_threshold=_env_int("AUTOSKILL_BREAKER_THRESHOLD", 3),
+            failure_learning=_env("AUTOSKILL_FAILURE_LEARNING", "1").lower() not in ("0", "false", "no"),
             rollback_min_successes=_env_int("AUTOSKILL_ROLLBACK_MIN_SUCCESSES", 2),
             egress_hosts=[h.strip().lower() for h in _env("AUTOSKILL_EGRESS_HOSTS", "").split(",") if h.strip()],
             daily_token_budget=_env_int("AUTOSKILL_DAILY_TOKEN_BUDGET", 0),

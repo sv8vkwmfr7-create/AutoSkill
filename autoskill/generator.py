@@ -19,7 +19,7 @@ from .ast_guard import IMPORT_WHITELIST, check_code, check_contract
 from .config import Settings
 from .executor.base import Executor
 from .llm import LLMClient, LLMFormatError
-from .schemas import match_expected
+from .schemas import match_expected, values_equal
 
 logger = logging.getLogger("autoskill.generator")
 
@@ -78,17 +78,21 @@ class Generator:
         self.settings = settings
 
     # ---- 主流程 -----------------------------------------------------------
-    def generate(self, requirement: str, target_name: str | None = None) -> GenOutcome:
+    def generate(self, requirement: str, target_name: str | None = None, *,
+                 regressions: list[dict] | None = None, schema: dict | None = None) -> GenOutcome:
         user_prompt = f"技能需求：\n{requirement.strip()}"
         if target_name:
-            user_prompt += f"\n\n注意：该需求命中了一个已被熔断隔离的旧技能，本次是升级修复。技能名必须为：{target_name}"
+            user_prompt += f"\n\n本次是升级修复。技能名必须为：{target_name}"
+        if regressions:
+            user_prompt += "\n保持原入参定义，禁止联网。修复通用逻辑，禁止硬编码样例。必须通过以下回归用例：\n"
+            user_prompt += json.dumps(regressions, ensure_ascii=False)
 
         total_attempts = 1 + self.settings.max_repair_rounds
         feedback = ""
         outcome = GenOutcome(ok=False, error="未生成", error_kind="unknown")
 
         for attempt in range(1, total_attempts + 1):
-            outcome = self._attempt(user_prompt + feedback, target_name, attempt)
+            outcome = self._attempt(user_prompt + feedback, target_name, attempt, regressions, schema)
             if outcome.ok:
                 logger.info("生成成功 name=%s rounds=%d", outcome.skill.name, attempt)
                 return outcome
@@ -102,7 +106,8 @@ class Generator:
             )
         return outcome
 
-    def _attempt(self, prompt: str, target_name: str | None, attempt: int) -> GenOutcome:
+    def _attempt(self, prompt: str, target_name: str | None, attempt: int,
+                 regressions: list[dict] | None = None, schema: dict | None = None) -> GenOutcome:
         # 1) LLM 生成
         try:
             raw = self.llm.chat_json(GEN_SYSTEM, prompt, max_tokens=8000)
@@ -127,6 +132,12 @@ class Generator:
         skill, struct_err = self._parse_skill(raw, target_name)
         if struct_err:
             return GenOutcome(ok=False, rounds=attempt, error=struct_err, error_kind="parse")
+        if regressions:
+            if skill.egress:
+                return GenOutcome(ok=False, rounds=attempt, error="失败回放禁止新增网络访问", error_kind="guard", terminal=True)
+            skill.params = schema
+            skill.tests = [c for c in skill.tests if not any(values_equal(c["input"], r["input"]) for r in regressions)]
+            skill.tests.extend(regressions)
 
         # 3) 语法检查
         try:

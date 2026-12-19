@@ -29,11 +29,12 @@ from .config import Settings
 from .embeddings import make_embedder
 from .executor import Executor, make_executor
 from .generator import Generator
+from .learning import derive_case, failure_case, read_cases
 from .llm import LLMClient
 from .metrics import Metrics
 from .registry import SkillRegistry
 from .router import RouteResult, Router
-from .schemas import ACTIVE, QUARANTINED, match_expected, validate_params
+from .schemas import ACTIVE, QUARANTINED, match_expected, validate_params, values_equal
 from .vectorstore import BaseStore, make_vector_store
 
 logger = logging.getLogger("autoskill.service")
@@ -260,13 +261,18 @@ class AutoSkillService:
             result = CallResult(ok=False, skill=name, error=err)
             self._log_event("call", **result.as_dict())
             return result
+        version = meta.version
         exec_res = self._execute(meta, params)
         usage_before = self._usage_snapshot()
         if exec_res.ok:
-            self.registry.record_success(name)
+            self.registry.record_success(name, version=version)
             result = CallResult(ok=True, skill=name, output=exec_res.data, duration_s=exec_res.duration_s)
         else:
-            self._after_failure(meta, exec_res.error)
+            tripped = self._after_failure(meta, params, exec_res.error, version)
+            if tripped and meta.pending_failures:
+                with self._generation_lock:
+                    if meta.status == QUARANTINED and meta.version == version:
+                        self._repair_failures(meta, params, {}, {}, time.monotonic())
             result = CallResult(ok=False, skill=name, error=exec_res.error, duration_s=exec_res.duration_s)
         self.metrics.inc(f"call_total_ok_{int(result.ok)}")
         self.metrics.observe("call_duration_seconds", result.duration_s)
@@ -306,7 +312,7 @@ class AutoSkillService:
 
     def _ensure_inner(self, requirement: str, t0: float, timings: dict, detail: dict) -> EnsureResult:
         # 1) 召回 + 裁决
-        tried_skills: set[str] = set()  # 本轮已尝试且执行失败的技能（复核时跳过）
+        tried_skills = {}  # 仅本轮保留原始参数，供影子验证
         route = self._safe_route(requirement, timings, detail, key="route_s")
         result = self._attempt_recall(requirement, route, timings, detail, t0, tried_skills)
         if result is not None:
@@ -314,12 +320,20 @@ class AutoSkillService:
 
         # 2) 生成路径（全局生成锁 + 获锁后二次路由：并发 ensure 不会重复生成同一意图）
         with self._generation_lock:
-            recheck = self._safe_route(requirement, timings, detail, key="recheck_s")
+            recheck = None if tried_skills else self._safe_route(requirement, timings, detail, key="recheck_s")
             if recheck is not None:
                 result = self._attempt_recall(requirement, recheck, timings, detail, t0, tried_skills)
                 if result is not None:
                     detail["recall_after_recheck"] = True
                     return result
+            for name, (version, params) in tried_skills.items():
+                failed = self.registry.get(name)
+                if failed and failed.version != version:
+                    retry = RouteResult(hit=True, skill=name, params=params)
+                    return self._attempt_recall(requirement, retry, timings, detail, t0) or EnsureResult(
+                        ok=False, path="recall", skill=name, error="切换版本后重试失败")
+                if failed and failed.pending_failures:
+                    return self._repair_failures(failed, params, timings, detail, t0)
 
             # 2.1) 未命中 -> 检测高相似隔离技能（熔断自修复入口）
             # 规则：top-k 中存在 quarantined 技能且相似度过召回下限，即视为同一意图，
@@ -338,6 +352,10 @@ class AutoSkillService:
                         break
 
             # 2.2) 生成（四层校验 + 自修正）
+            if target_name:
+                target = self.registry.get(target_name)
+                if target.pending_failures:
+                    return self._repair_failures(target, None, timings, detail, t0, requirement)
             t = time.monotonic()
             gen = self.generator.generate(requirement, target_name=target_name)
             timings["generate_s"] = time.monotonic() - t
@@ -390,10 +408,13 @@ class AutoSkillService:
                     elapsed_s=self._elapsed(t0, timings),
                     detail=detail,
                 )
+            version = meta.version
             exec_res = self._execute(meta, params)
             timings["exec_s"] = exec_res.duration_s
             if not exec_res.ok:
-                self._after_failure(meta, exec_res.error)
+                self._after_failure(meta, params, exec_res.error, version)
+                if meta.pending_failures:
+                    return self._repair_failures(meta, params, timings, detail, t0)
                 return EnsureResult(
                     ok=False,
                     path="generated",
@@ -403,7 +424,7 @@ class AutoSkillService:
                     elapsed_s=self._elapsed(t0, timings),
                     detail=detail,
                 )
-            self.registry.record_success(meta.name)
+            self.registry.record_success(meta.name, version=version)
             return EnsureResult(
                 ok=True,
                 path="generated",
@@ -430,7 +451,7 @@ class AutoSkillService:
             detail["candidates"] = route.candidates if route else []
         return route
 
-    def _attempt_recall(self, requirement: str, route: RouteResult | None, timings: dict, detail: dict, t0: float, skip: set | None = None) -> EnsureResult | None:
+    def _attempt_recall(self, requirement: str, route: RouteResult | None, timings: dict, detail: dict, t0: float, skip: dict | None = None) -> EnsureResult | None:
         """召回路径：命中即执行。返回 None 表示未命中或执行失败（转生成路径）。
         skip：本轮已失败过的技能，复核路由时跳过（避免重复执行同一坏技能）。"""
         if route is None or not route.hit:
@@ -452,10 +473,11 @@ class AutoSkillService:
                 elapsed_s=self._elapsed(t0, timings),
                 detail=detail,
             )
+        version = meta.version
         exec_res = self._execute(meta, params)
         timings["exec_s"] = exec_res.duration_s
         if exec_res.ok:
-            self.registry.record_success(meta.name)
+            self.registry.record_success(meta.name, version=version)
             return EnsureResult(
                 ok=True,
                 path="recall",
@@ -465,45 +487,93 @@ class AutoSkillService:
                 detail=detail,
             )
         # 命中技能执行失败：熔断计数 +1，转生成路径（自修复触发点之一）
-        self._after_failure(meta, exec_res.error)
+        self._after_failure(meta, params, exec_res.error, version)
         if skip is not None:
-            skip.add(route.skill)
+            skip[route.skill] = (version, params)
         detail["recall_failure"] = exec_res.error[:300]
         logger.warning("召回技能执行失败 %s: %s -> 转生成路径", meta.name, exec_res.error[:150])
         return None
 
     # ---- 内部 -----------------------------------------------------------
-    def _check_stable_cases(self, candidate: Path, stable_version: int, detail: dict) -> str:
-        baseline = candidate / f"v{stable_version}" / "tests.json"
+    def _repair_failures(self, meta, params, timings, detail, t0, requirement="") -> EnsureResult:
+        """持有生成锁时调用。先确认故障和预期，再生成补丁并影子验证。"""
+        pending = list(meta.pending_failures)
+        version = meta.version
+        detail["repair_target"] = meta.name
         try:
-            cases = json.loads(baseline.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return f"无法读取稳定版 v{stable_version} 的 tests.json"
-        if not isinstance(cases, list) or not all(
-            isinstance(c, dict) and isinstance(c.get("input"), dict) and "expected" in c for c in cases
-        ):
-            return f"稳定版 v{stable_version} 的 tests.json 格式错误"
+            if not self.settings.failure_learning or self.settings.showcase or meta.egress:
+                raise ValueError("当前模式不允许自动学习")
+            self.check_budget()
+            tests = read_cases(self.registry.skill_dir(meta.name), version)
+            cases = [c for c in tests if c.get("source") in ("model", "existing")]
+            frozen = []
+            for failure in pending:
+                replay = self._execute(meta, failure["input"])
+                if replay.ok or replay.error.partition(":")[0] != failure["error_type"]:
+                    raise ValueError("旧版本未复现故障")
+                case = failure if "expected" in failure else derive_case(self.llm, meta, failure, tests)
+                frozen.append(case)
+                if not any(values_equal(c["input"], case["input"]) for c in cases):
+                    cases.append(case)
+            self.registry.freeze_cases(meta.name, version, pending, frozen)
+            prompt = f"{meta.description}\n原参数定义：{json_dumps(meta.params_schema)}"
+            gen = self.generator.generate(prompt, target_name=meta.name, regressions=cases, schema=meta.params_schema)
+            if not gen.ok:
+                raise ValueError("候选未通过自测")
+            result = self._promote_with_shadow(
+                requirement, gen, meta, meta.name, timings, detail, t0,
+                prefill=params, checked_failures=frozen,
+            )
+            if result.ok:
+                detail["learned_cases"] = len(pending)
+        except Exception as exc:  # 修复故障不能覆盖调用者原有的执行错误
+            detail["repair_error"] = type(exc).__name__
+            result = EnsureResult(ok=False, path="rejected", skill=meta.name, error="失败用例修复未完成",
+                                  elapsed_s=self._elapsed(t0, timings), detail=detail)
+        self._log_event("repair", skill=meta.name, ok=result.ok, cases=len(pending), version=meta.version,
+                        error_kind=detail.get("repair_error"), rounds=result.rounds)
+        return result
+
+    def _check_stable_cases(self, candidate: Path, cases: list, detail: dict) -> str:
         detail["regression_cases"] = len(cases)
         for i, case in enumerate(cases):
             check = self.executor.execute(candidate, case["input"], timeout_s=self.settings.exec_timeout_s)
             if not check.ok or not match_expected(check.data, case["expected"]):
                 detail["regression_failed_case"] = i
-                return f"未通过稳定版 v{stable_version} 回归用例[{i}]"
+                return f"未通过历史回归用例[{i}]"
         return ""
 
     def _promote_with_shadow(self, requirement: str, gen, old_meta, target_name: str | None,
-                             timings: dict, detail: dict, t0: float) -> EnsureResult:
+                             timings: dict, detail: dict, t0: float, *, prefill=None, checked_failures=None) -> EnsureResult:
         """升级/修复的影子验证门禁：候选版本先用真实需求参数执行，通过才热替换；
         未通过则自动回滚（生效版本保持不变，状态保持 quarantined 等待下一轮修复）。"""
         import shutil
         from types import SimpleNamespace
 
         name = gen.skill.name
+        if old_meta.pending_failures != (checked_failures or []):
+            return EnsureResult(ok=False, path="rejected", skill=name, error="尚有未验证的失败用例")
+        cases = []
+        if not old_meta.egress:
+            directory = self.registry.skill_dir(name)
+            try:
+                current = read_cases(directory, old_meta.version)
+                if old_meta.stable_version:
+                    cases = read_cases(directory, old_meta.stable_version)
+            except (OSError, ValueError):
+                detail["shadow_rollback"] = True
+                return EnsureResult(ok=False, path="generated", skill=name, detail=detail,
+                                    error="历史 tests.json 缺失或损坏，未切换版本")
+            inherited = [c for c in current if c.get("source") in ("model", "existing")]
+            if inherited and gen.skill.egress:
+                return EnsureResult(ok=False, path="rejected", skill=name, error="不能为已学习的纯计算技能增加网络访问")
+            cases.extend(c for c in inherited if c not in cases)
+            gen.skill.tests.extend(c for c in inherited if c not in gen.skill.tests)
         version = self.registry.stage_files(name, gen.skill.impl_code, gen.skill.tests)
         detail["candidate_version"] = version
 
         cand_meta = SimpleNamespace(name=name, params_schema=gen.skill.params, description=gen.skill.description)
-        params, arg_err = self._extract_args(requirement, cand_meta, None)
+        params, arg_err = self._extract_args(requirement, cand_meta, prefill)
         if params is None:
             return EnsureResult(
                 ok=False,
@@ -527,8 +597,8 @@ class AutoSkillService:
                 meta_data["egress"] = gen.skill.egress
             meta_path.write_text(json.dumps(meta_data, ensure_ascii=False), encoding="utf-8")
             # 只回放纯计算技能，避免重复发起外部请求。
-            if old_meta.stable_version and not meta_data.get("egress"):
-                regression_error = self._check_stable_cases(dst, old_meta.stable_version, detail)
+            if not meta_data.get("egress"):
+                regression_error = self._check_stable_cases(dst, cases, detail)
                 if regression_error:
                     detail["shadow_rollback"] = True
                     return EnsureResult(
@@ -559,13 +629,15 @@ class AutoSkillService:
 
         meta = self.registry.promote(
             name, version,
-            note=("auto-repair shadow v2" if target_name else "shadow-promoted upgrade"),
+            note=("auto-repair from failures" if checked_failures else
+                  "auto-repair shadow" if target_name else "shadow-promoted upgrade"),
             egress=gen.skill.egress,
+            checked_failures=checked_failures,
         )
         self._index_skill(meta)
         detail["version"] = meta.version
         detail["shadow_gate"] = True
-        self.registry.record_success(name)
+        self.registry.record_success(name, version=version)
         return EnsureResult(
             ok=True,
             path="generated",
@@ -581,12 +653,19 @@ class AutoSkillService:
             self.registry.skill_dir(meta.name), params, timeout_s=self.settings.exec_timeout_s
         )
 
-    def _after_failure(self, meta, error: str) -> None:
-        updated, quarantined_now = self.registry.record_failure(meta.name)
+    def _after_failure(self, meta, params: dict, error: str, version: int) -> bool:
+        enabled = self.settings.failure_learning and not self.settings.showcase
+        case = failure_case(meta, params, error) if enabled else None
+        if case and case["input"] != params:
+            probe = self._execute(meta, case["input"])
+            if probe.ok or probe.error.partition(":")[0] != case["error_type"]:
+                case = None
+        updated, quarantined_now = self.registry.record_failure(meta.name, case, version=version)
         if quarantined_now and updated is not None:
             self.metrics.inc("breaker_trips_total")
             self._index_skill(updated)  # 同步向量库元数据，路由立即排除
             logger.warning("技能 %s 已熔断并从路由排除", meta.name)
+        return quarantined_now
 
     def _extract_args(self, requirement: str, meta, prefill: dict | None) -> tuple[dict | None, str]:
         """从需求抽取参数；预校验不过时带错误回喂重试一次（不计熔断）。"""

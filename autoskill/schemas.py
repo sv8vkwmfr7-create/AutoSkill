@@ -31,6 +31,7 @@ class SkillMeta:
     updated_at: float = field(default_factory=time.time)
     stable_version: int = 0  # 最近一个经连续成功验证的稳定版本（0 = 尚无；自动回退目标）
     promoted_successes: int = 0  # 当前生效版本晋升后的连续成功次数
+    pending_failures: list[dict] = field(default_factory=list)
     egress: dict | None = None  # HTTP 类技能的 egress 声明 {"allow_hosts": [...]}
 
     def to_dict(self) -> dict:
@@ -47,6 +48,7 @@ class SkillMeta:
             "updated_at": self.updated_at,
             "stable_version": self.stable_version,
             "promoted_successes": self.promoted_successes,
+            "pending_failures": self.pending_failures,
             **({"egress": self.egress} if self.egress else {}),
         }
 
@@ -68,6 +70,7 @@ class SkillMeta:
             updated_at=float(d.get("updated_at", time.time())),
             stable_version=int(d.get("stable_version", 0)),
             promoted_successes=int(d.get("promoted_successes", 0)),
+            pending_failures=list(d.get("pending_failures", [])),
             egress=d.get("egress"),
         )
 

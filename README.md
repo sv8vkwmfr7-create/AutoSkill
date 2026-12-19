@@ -31,12 +31,27 @@ Copy-Item .env.example .env
 
 查看返回的 `path` 与技能列表，再换个问法测试复用。仓库中的 [2026-11-19 评测](eval/report.md) 记录了 15/15 次池内路由正确、14/15 次新技能生成通过校验。样本与运行环境见报告。
 
+### 从真实调用失败中学习
+
+例如，加法技能在输入 `7, 5` 时抛出异常。AutoSkill 先用旧版本复现，再把预期结果 `12` 固定为回归测试。即使候选代码通过了自己的测试，返回 `99` 也会触发重试。通过验证后，用例会随新版本写入 `skills/<name>/vN/tests.json`，后续升级继续回放。
+
+| 入口 | 何时修复 | 调用方看到什么 |
+| --- | --- | --- |
+| `ensure` | 召回或首次生成的纯计算技能发生可学习的运行异常时 | 在同一次请求中尝试修复，成功后返回影子执行结果 |
+| `call` | 连续失败触发隔离时，默认 3 次。存在可回退的稳定版时优先回退 | 保留当次失败。同步修复成功后，下次调用使用新版本 |
+
+**预期值从哪里来？** 优先使用当前版本同输入的测试。缺少答案时，模型先按技能描述与参数定义推导预期，再单独生成代码。来源记录为 `existing` 或 `model`。模型也可能推断错误，重要规则请用人工测试覆盖。无法确定预期、复现失败或验证不通过时不会发布候选。可在 `/events` 查看 `repair` 记录。
+
+**数据和费用**　默认开启，设 `AUTOSKILL_FAILURE_LEARNING=0` 后重启可关闭。每个技能最多保留 5 个待处理样例，存于本地 `skill.json` 的 `pending_failures`。只采集部分运行异常，跳过网络技能、公开演示模式、未声明字段和疑似敏感字段。短文本替换成合成字符并验证能否复现。小数值、布尔值和短数值列表可能原样保存并发送给配置的模型，修复会增加延迟和模型费用。字段筛选无法识别所有隐私数据。原有调用日志独立于此功能。
+
+**离线复现**　安装开发依赖后执行 `python -m pytest tests/test_failure_learning.py -q`。[专项测试](tests/test_failure_learning.py) 使用真实子进程执行技能，模型回复由脚本提供。
+
 ### 升级前如何检查旧功能
 
 假设字符串重复技能已经能把 `xy` 重复两次得到 `xyxy`。候选版本虽然答对了当前请求 `ab × 3`，却把旧输入算错了。只要稳定版的 `tests.json` 收录了这条用例，AutoSkill 就会拦下这次升级，保留原版本和原有隔离状态。
 
 1. **判定稳定**　默认连续成功 2 次才标为稳定版。一次失败会清零连续成功次数。可通过 `AUTOSKILL_ROLLBACK_MIN_SUCCESSES` 调整门槛。
-2. **回放旧用例**　同名纯计算技能升级时，先运行最近稳定版保存的测试，再执行当前请求。测试文件缺失、损坏或用例失败都会阻止切换。没有稳定版或旧用例为空时，仅保留候选自测和当前请求检查。
+2. **回放旧用例**　同名纯计算技能升级时，先运行最近稳定版保存的测试和当前版本已学到的回归用例，再执行当前请求。测试文件缺失、损坏或用例失败都会阻止切换。
 3. **查看结果**　`detail.regression_cases` 是基线用例总数，`detail.regression_failed_case` 是首个失败用例的下标，从 0 开始。声明网络访问的技能跳过历史回放，避免重复请求。
 
 [回归测试](tests/test_production.py) · [稳定版判定测试](tests/test_circuit_breaker.py) · [升级逻辑](autoskill/service.py)
@@ -47,13 +62,25 @@ Copy-Item .env.example .env
 
 AutoSkill retrieves candidate skills, asks a model to select a match and generates a function when needed. New candidates pass static checks and self-tests before registration. Repeated failures isolate a skill and trigger a repair path with shadow testing.
 
+### Learning from failed calls
+
+Suppose an addition skill raises an exception on `7, 5`. AutoSkill reproduces the failure on the old version and freezes `12` as the expected result before generating code. A patch returning `99` fails the new test even if its own tests pass. Successful upgrades keep these cases in `skills/<name>/vN/tests.json`.
+
+- **Ensure** can repair a failed recall or first execution within the same request and return the shadow result.
+- **Call** attempts synchronous repair when the circuit breaker isolates a skill, by default after three consecutive failures. Rollback to an available stable version takes priority. The original call still reports its failure. The next call uses the repaired version if promotion succeeded.
+- **Expected results** come from matching tests first, otherwise from a separate model request before code generation. The saved source is `existing` or `model`. Model predictions can be wrong. Supply reviewed tests for critical rules. Unresolved expectations or failed checks block promotion. Inspect `repair` events at `/events`.
+
+Set `AUTOSKILL_FAILURE_LEARNING=0` and restart to disable learning. Each skill stores up to five pending examples under `pending_failures` in its local `skill.json`. Only selected runtime exceptions qualify. Network skills, showcase mode, undeclared fields and suspected sensitive fields are excluded. Short strings are replaced with synthetic characters. Small numbers, booleans and short numeric lists can be stored and sent to the configured model unchanged. Filtering cannot identify every private value. Existing call logs are separate. Repairs add latency and may incur model charges.
+
+Run `python -m pytest tests/test_failure_learning.py -q` with development dependencies installed. The [offline tests](tests/test_failure_learning.py) execute real skill subprocesses with scripted model replies.
+
 ### How upgrades preserve existing behavior
 
 A candidate could correctly repeat `ab` three times yet silently return the wrong answer for `xy` twice. If the stable version includes the second case, replay catches the regression before the candidate goes live.
 
 - A version becomes stable after two consecutive successes by default. A failure resets the streak. Set `AUTOSKILL_ROLLBACK_MIN_SUCCESSES` to change the threshold.
 - For a same-name upgrade without network access, AutoSkill replays the most recent stable version’s saved tests before trying the current request. Missing or malformed test files and failing cases block promotion. Skills with outbound access skip replay to avoid duplicate requests.
-- `detail.regression_cases` gives the baseline size. `detail.regression_failed_case` identifies the first failing case by zero-based index. Without a stable version or with an empty baseline, candidate self-tests and the current request still apply.
+- `detail.regression_cases` gives the baseline size. `detail.regression_failed_case` identifies the first failing case by zero-based index. Learned cases remain active even before the current version is marked stable.
 
 See the [regression tests](tests/test_production.py) and [stability tests](tests/test_circuit_breaker.py). Replay covers saved cases only.
 
