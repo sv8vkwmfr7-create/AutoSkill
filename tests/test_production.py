@@ -148,7 +148,7 @@ class TestPublicGuard:
         svc = make_service(tmp_path, llm=fake, daily_token_budget=1)
         from autoskill.api import create_app
 
-        client = TestClient(create_app(service=svc))
+        client = TestClient(create_app(service=svc), base_url="http://localhost", client=("127.0.0.1", 50000))
         first = client.post("/ensure", json={"requirement": "计算 2 加 3 的和"})
         assert first.status_code == 200
         second = client.post("/ensure", json={"requirement": "再来一次"})
@@ -170,7 +170,7 @@ class TestPublicGuard:
         svc._index_skill(svc.registry.get("add_numbers"))
         from autoskill.api import create_app
 
-        client = TestClient(create_app(service=svc))
+        client = TestClient(create_app(service=svc), base_url="http://localhost", client=("127.0.0.1", 50000))
         codes = [client.post("/ensure", json={"requirement": f"计算 1 加 {i}"}).status_code for i in range(3)]
         assert codes == [200, 200, 429]
         assert svc.metrics.snapshot().get("rate_limited_total") == 1
@@ -180,7 +180,7 @@ class TestPublicGuard:
         svc = make_service(tmp_path, llm=fake, showcase=True, showcase_token="")
         from autoskill.api import create_app
 
-        client = TestClient(create_app(service=svc))
+        client = TestClient(create_app(service=svc), base_url="http://localhost", client=("127.0.0.1", 50000))
         r = client.post("/agent/chat", json={"message": "你好"})
         assert r.status_code == 403
         assert "演示模式" in r.json()["detail"]
@@ -470,7 +470,23 @@ class TestAPI:
         svc = make_service(tmp_path, llm=fake or FakeLLM([]))
         from autoskill.api import create_app
 
-        return TestClient(create_app(service=svc)), svc
+        return TestClient(create_app(service=svc), base_url="http://localhost", client=("127.0.0.1", 50000)), svc
+
+    def test_access_control(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("AUTOSKILL_API_TOKEN", raising=False)
+        client, _ = self._make_app(tmp_path)
+        assert client.get("/health", headers={"Host": "external.invalid"}).status_code == 403
+        assert client.post("/ensure", headers={"Origin": "https://external.invalid"}).status_code == 403
+        remote = TestClient(client.app, base_url="http://localhost", client=("192.0.2.1", 50000))
+        assert remote.get("/events").status_code == 403
+        monkeypatch.setenv("AUTOSKILL_API_TOKEN", "test-token")
+        client, _ = self._make_app(tmp_path)
+        for url in ("/health", "/skills", "/jobs/1", "/metrics", "/events", "/ui", "/docs"):
+            assert client.get(url).status_code == 401
+        for url in ("/ensure", "/ensure/async", "/agent/chat", "/skills/foo/call"):
+            assert client.post(url).status_code == 401
+        assert client.get("/health", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        assert client.get("/health", headers={"Authorization": "Bearer test-token"}).status_code == 200
 
     def test_health(self, tmp_path):
         client, _ = self._make_app(tmp_path)

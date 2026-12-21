@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
+import os
 import threading
 import time
 import uuid
@@ -41,6 +43,24 @@ def create_app(service: AutoSkillService | None = None) -> FastAPI:
     svc = service or AutoSkillService()
     rebuild = svc.rebuild()  # 启动即从磁盘+向量库重建注册表
     app = FastAPI(title="AutoSkill", version=__version__, description="面向 Agent 的自进化技能生成与热加载系统")
+
+    api_token = os.environ.get("AUTOSKILL_API_TOKEN", "").strip()
+
+    @app.middleware("http")
+    async def require_access(request: Request, call_next):
+        if api_token:
+            supplied = request.headers.get("authorization", "").encode()
+            if not hmac.compare_digest(supplied, f"Bearer {api_token}".encode()):
+                return JSONResponse({"detail": "Authentication required"}, 401,
+                                    headers={"WWW-Authenticate": "Bearer"})
+        else:
+            peer = request.client.host if request.client else ""
+            host = request.headers.get("host", "")
+            origin = request.headers.get("origin")
+            local = peer in ("127.0.0.1", "::1") and request.url.hostname in ("localhost", "127.0.0.1", "::1")
+            if not local or (origin and origin != f"{request.url.scheme}://{host}"):
+                return JSONResponse({"detail": "Local access only. Configure AUTOSKILL_API_TOKEN."}, 403)
+        return await call_next(request)
 
     # 异步任务：/ensure/async 提交，GET /jobs/{id} 轮询（内存态，重启即清；审计已在 events.jsonl）
     job_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="autoskill_job")

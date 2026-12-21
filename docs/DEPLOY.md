@@ -1,5 +1,9 @@
 # 部署与运维手册
 
+**访问控制**　未配置令牌时仅允许本机直接访问。容器、反向代理和远程部署必须在服务进程环境中设置独立的 `AUTOSKILL_API_TOKEN`，重启后所有路径（含健康检查、文档和 UI）都要求 `Authorization: Bearer <token>`。使用 HTTPS，浏览器 UI 请通过已认证的代理注入请求头，禁止未认证转发。演示对话仍需满足原有展示令牌规则。
+
+Local access only by default. For containers or proxies, set AUTOSKILL_API_TOKEN in the process environment and send a Bearer token on every request over TLS. Do not expose an unauthenticated proxy.
+
 ## 拓扑选择
 
 | 拓扑 | 适用 | 沙箱隔离 |
@@ -19,7 +23,7 @@ cp .env.example .env && vim .env                    # 填 LLM endpoint/key/model
 python -m autoskill selfcheck                       # 一键功能自检（六项核心链路）
 python -m autoskill eval                            # 批量评测（可选，约 10~15 分钟）
 uvicorn 不用直接调；服务启动：
-python -m autoskill serve --host 0.0.0.0 --port 8000
+python -m autoskill serve --host 127.0.0.1 --port 8000
 ```
 
 - 可执行入口 `autoskill` 由 `pyproject.toml [project.scripts]` 提供（`pip install -e .` 后生效）
